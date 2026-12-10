@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Digimon Tamagotchi</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+
+  <header id="app-header">
+    <h1>DIGIMON TAMAGOTCHI</h1>
+    <p class="subtitle">Cuide, treine e digievolua o seu Digimon</p>
+  </header>
+
+  <!-- ============ TELA INICIAL / ESCOLHA DO DIGIMON ============ -->
+  <section id="screen-starter" class="screen">
+    <h2>Escolha o seu Digimon!</h2>
+    <p class="hint">Selecione um Digimon Bebê I para começar a sua jornada.</p>
+    <div id="starter-grid"></div>
+  </section>
+
+  <!-- ============ TELA PRINCIPAL ============ -->
+  <section id="screen-main" class="screen">
+    <div id="device">
+      <div id="top-buttons">
+        <button id="btn-dedigivolve" class="btn btn-small" onclick="openDedigivolveModal()">De-Digievoluir</button>
+        <button id="btn-history" class="btn btn-small" onclick="showHistory()">Histórico</button>
+      </div>
+
+      <div id="lcd">
+        <div id="lcd-head">
+          <span id="pet-name">—</span>
+          <span id="pet-stage" class="stage-badge">—</span>
+          <span id="pet-level" class="level-badge">Nv. 1</span>
+        </div>
+
+        <div id="lcd-bubble" class="bubble hidden"><span id="bubble-text"></span></div>
+        <div id="lcd-msg" class="lcd-msg hidden"></div>
+
+        <div id="pet-area">
+          <img id="pet-img" src="" alt="Digimon" draggable="false">
+        </div>
+
+        <div id="exp-area">
+          <div id="exp-bar"><div id="exp-fill"></div></div>
+          <div id="exp-label">EXP 0 / 10</div>
+          <div id="exp-hist">EXP histórica: 0</div>
+        </div>
+
+        <button id="btn-status" class="btn btn-lcd" onclick="openStatusModal()">Status</button>
+        <button id="btn-digivolve" class="btn btn-lcd btn-evolve hidden" onclick="openDigivolveModal()">Digievoluir</button>
+      </div>
+
+      <div id="status-bars">
+        <div class="status-row">
+          <span class="status-label">Energia</span>
+          <div class="status-bar"><div id="bar-energy-fill" class="fill energy"></div></div>
+          <span id="val-energy" class="status-val">50</span>
+        </div>
+        <div class="status-row">
+          <span class="status-label">Fome</span>
+          <div class="status-bar"><div id="bar-hunger-fill" class="fill hunger"></div></div>
+          <span id="val-hunger" class="status-val">50</span>
+        </div>
+        <div class="status-row">
+          <span class="status-label">Carinho</span>
+          <div class="status-bar"><div id="bar-affection-fill" class="fill affection"></div></div>
+          <span id="val-affection" class="status-val">50</span>
+        </div>
+        <div id="sleep-timer" class="hidden"></div>
+      </div>
+
+      <div id="action-buttons">
+        <button id="btn-train" class="btn btn-action" onclick="openModeModal()">Treinar</button>
+        <button id="btn-feed" class="btn btn-action" onclick="openFeedModal()">Alimentar</button>
+        <button id="btn-sleep" class="btn btn-action" onclick="toggleSleep()">Dormir</button>
+        <button id="btn-play" class="btn btn-action" onclick="openPlayModal()">Brincar</button>
+        <button id="btn-dex" class="btn btn-action" onclick="showDex()">Digimons</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ TELA DIGIMONS (COLEÇÃO) ============ -->
+  <section id="screen-dex" class="screen">
+    <h2>Digimons <span id="dex-count"></span></h2>
+    <p class="hint">Toque em um Digimon para ver os detalhes.</p>
+    <div id="dex-grid"></div>
+    <button class="btn btn-action" onclick="showMain()">Voltar</button>
+  </section>
+
+  <!-- ============ TELA HISTÓRICO ============ -->
+  <section id="screen-history" class="screen">
+    <h2>Histórico de Digievolução</h2>
+    <p class="hint">Do Bebê I até a forma atual.</p>
+    <div id="history-list"></div>
+    <button class="btn btn-action" onclick="showMain()">Voltar</button>
+  </section>
+
+  <!-- ============ TELA MINI JOGO ============ -->
+  <section id="screen-minigame" class="screen">
+    <div id="mg-header">
+      <h2>DIGIMON CARD BATTLE</h2>
+      <p id="mg-subtitle" class="subtitle">Treinamento</p>
+      <button id="mg-info-btn" class="btn btn-small" onclick="openMinigameInfo()">i</button>
+    </div>
+
+    <div id="mg-score">Você 0 x 0 Adversário</div>
+
+    <div id="mg-result" class="hidden"></div>
+
+    <div id="mg-area">
+      <div class="mg-label">Cartas do adversário</div>
+      <div id="mg-opp-hand" class="mg-hand"></div>
+
+      <div class="mg-label">Sua mão</div>
+      <div id="mg-player-hand" class="mg-hand"></div>
+
+      <button id="mg-play-btn" class="btn btn-action" onclick="playSelectedCard()" disabled>Jogar</button>
+    </div>
+
+    <div id="mg-cycle">
+      <img src="assets/ciclo-atributos.png" alt="Ciclo de atributos" id="mg-cycle-img">
+      <div id="mg-cycle-text">
+        <div>Vacina &gt;&gt; Vírus</div>
+        <div>Vírus &gt;&gt; Dados</div>
+        <div>Dados &gt;&gt; Vacina</div>
+      </div>
+    </div>
+
+    <div id="mg-footer">
+      <button id="mg-again-btn" class="btn btn-action hidden" onclick="rematch()">Jogar de novo</button>
+      <button id="mg-back-btn" class="btn btn-action" onclick="exitMinigame()">Voltar</button>
+    </div>
+  </section>
+
+  <!-- ============ TELA DE MORTE ============ -->
+  <section id="screen-death" class="screen">
+    <h2>Seu Digimon morreu...</h2>
+    <img id="death-img" src="" alt="Digimon">
+    <p id="death-text">A Energia ou a Fome chegou a 0. Cuide melhor do seu próximo Digimon!</p>
+    <button class="btn btn-action" onclick="restartGame()">Começar de novo</button>
+  </section>
+
+  <!-- ============ MODAL GENÉRICO ============ -->
+  <div id="modal-overlay" class="hidden" onclick="if(event.target===this) closeModal()">
+    <div id="modal-box">
+      <button id="modal-close" onclick="closeModal()">✕</button>
+      <div id="modal-content"></div>
+    </div>
+  </div>
+
+  <footer id="app-footer">
+    Versão standalone — o progresso é salvo neste navegador (localStorage).
+  </footer>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
