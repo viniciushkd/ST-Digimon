@@ -1,4 +1,4 @@
-/* Digimon Tamagotchi — versão standalone */
+/* TS-Digimon — versão standalone */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
@@ -67,7 +67,7 @@ h2 { font-size: 18px; margin: 8px 0; text-align: center; color: #f4f1e6; }
   box-shadow: 0 6px 0 #111, 0 10px 24px rgba(0,0,0,.5);
 }
 
-#top-buttons { display: flex; justify-content: space-between; margin-bottom: 10px; }
+#top-buttons { display: flex; justify-content: flex-start; gap: 8px; margin-bottom: 10px; }
 #top-buttons .btn { background: #d8d2c0; }
 
 #lcd {
@@ -85,7 +85,7 @@ h2 { font-size: 18px; margin: 8px 0; text-align: center; color: #f4f1e6; }
   border-bottom: 2px solid var(--lcd-ink-soft);
   padding-bottom: 6px; margin-bottom: 6px;
 }
-#pet-name { font-size: 19px; font-weight: bold; }
+#pet-name { font-size: 19px; font-weight: bold; overflow-wrap: anywhere; min-width: 0; }
 .stage-badge {
   background: var(--lcd-ink); color: var(--lcd-bg);
   font-size: 11px; font-weight: bold; text-transform: uppercase;
@@ -137,7 +137,8 @@ h2 { font-size: 18px; margin: 8px 0; text-align: center; color: #f4f1e6; }
 }
 #exp-fill { height: 100%; width: 0%; background: var(--gold); transition: width .3s; }
 #exp-label { font-size: 13px; font-weight: bold; text-align: center; margin-top: 3px; }
-#exp-hist { font-size: 11px; text-align: center; color: var(--lcd-ink-soft); margin-top: 2px; white-space: nowrap; }
+#exp-hist { font-size: 11px; text-align: center; color: var(--lcd-ink-soft); margin-top: 2px; overflow-wrap: anywhere; }
+#exp-label { overflow-wrap: anywhere; }
 
 /* Botões do LCD (cantos inferiores) */
 .btn-lcd {
@@ -165,7 +166,7 @@ h2 { font-size: 18px; margin: 8px 0; text-align: center; color: #f4f1e6; }
 .fill.hunger { background: #ff9800; }
 .fill.affection { background: #e91e63; }
 .status-val { width: 34px; text-align: right; font-size: 13px; font-weight: bold; color: #f4f1e6; }
-#sleep-timer { text-align: center; color: #ffd700; font-size: 13px; font-weight: bold; margin-top: 2px; }
+#sleep-timer { text-align: center; color: #ffd700; font-size: 13px; font-weight: bold; margin-top: 2px; overflow-wrap: anywhere; padding: 0 4px; line-height: 1.4; }
 
 #action-buttons {
   display: flex; flex-wrap: wrap; gap: 8px;
@@ -353,11 +354,6 @@ h2 { font-size: 18px; margin: 8px 0; text-align: center; color: #f4f1e6; }
 .round-cards .vs { align-self: center; font-size: 22px; font-weight: bold; }
 .round-result-text { text-align: center; font-size: 15px; font-weight: bold; }
 
-/* ---------- Morte ---------- */
-#screen-death { text-align: center; }
-#screen-death img { width: 168px; height: 168px; object-fit: contain; image-rendering: pixelated; filter: grayscale(1); margin: 10px 0; }
-#screen-death p { color: #f4f1e6; margin-bottom: 16px; }
-
 #app-footer { text-align: center; font-size: 11px; color: #888; margin-top: 18px; }
 
 @media (max-width: 380px) {
@@ -365,3 +361,63 @@ h2 { font-size: 18px; margin: 8px 0; text-align: center; color: #f4f1e6; }
   .mg-card, .mg-card-back { width: 104px; }
   #pet-img { width: 150px; height: 150px; }
 }
+
+/* ---------- Slots da equipe ---------- */
+#team-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.team-slot {
+  font-family: inherit; cursor: pointer; text-align: center;
+  background: #454b58; color: #f4f1e6;
+  border: 3px solid #111; border-radius: 12px; padding: 6px 4px;
+  box-shadow: 0 3px 0 #111; min-height: 96px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+}
+.team-slot:active { transform: translateY(2px); box-shadow: 0 1px 0 #111; }
+.team-slot img { width: 46px; height: 46px; object-fit: contain; image-rendering: pixelated; }
+.team-slot .slot-name { font-size: 13px; font-weight: bold; overflow-wrap: anywhere; line-height: 1.15; }
+.team-slot .slot-sub { font-size: 10px; color: #c9c9c9; line-height: 1.25; overflow-wrap: anywhere; }
+.team-slot.principal { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,215,0,.8), 0 3px 0 #111; background: #565040; }
+.team-slot.empty { border-style: dashed; background: #3a3f4a; }
+.team-slot .slot-plus { font-size: 26px; font-weight: bold; color: var(--gold); line-height: 1; }
+.team-slot.locked { opacity: .65; cursor: default; }
+.team-slot .slot-lock { font-size: 22px; line-height: 1.2; }
+.team-slot.dead img { filter: grayscale(1); opacity: .6; }
+#pet-img.dead-img { filter: grayscale(1); animation: none; }
+.sleeping-badge {
+  background: #223; color: #cfe3ff; font-size: 11px; font-weight: bold;
+  padding: 3px 7px; border-radius: 10px; text-transform: uppercase; letter-spacing: 1px;
+}
+
+/* ---------- Menu lateral (contido no aparelho, abaixo dos slots) ---------- */
+#device-body { position: relative; }
+#menu-catcher {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 30%;
+  background: transparent; z-index: 40; cursor: pointer;
+}
+#side-menu {
+  position: absolute; top: 0; left: 0; bottom: 0; width: 70%;
+  background: #131e33; border: 2px solid #0a1220; border-radius: 12px;
+  z-index: 50; padding: 44px 12px 12px;
+  display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 4px 0 14px rgba(0,0,0,.45);
+}
+#side-menu-close {
+  position: absolute; top: 8px; right: 10px;
+  background: none; border: none; color: #f4f1e6;
+  font-size: 18px; font-weight: bold; cursor: pointer; font-family: inherit;
+}
+.side-menu-btn {
+  width: 100%; font-size: 15px; padding: 10px 8px;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+.side-menu-btn svg { flex: 0 0 auto; }
+
+/* TOTAL destacado no Status */
+.status-total {
+  margin-top: 10px; text-align: center; font-size: 16px; font-weight: bold;
+  background: linear-gradient(180deg, #ffe45e, #f5b800); color: #4a3400;
+  border: 3px solid #8a6d00; border-radius: 10px; padding: 8px;
+}
+.status-total span { font-size: 20px; }
+
+#starter-cancel { width: 100%; margin-top: 12px; }
+.reward-line { flex-wrap: wrap; text-align: center; }

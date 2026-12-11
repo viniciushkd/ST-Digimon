@@ -1,8 +1,8 @@
-# ST-Digimon — Digimon Tamagotchi (versão standalone)
+# TS-Digimon (versão standalone)
 
-Um jogo de bichinho virtual (estilo Tamagotchi) com tema Digimon: cuide do seu
-Digimon, alimente, brinque, treine no **Digimon Card Battle** e digievolua por
-7 linhas evolutivas com 39 Digimon.
+Um jogo de bichinho virtual (estilo Tamagotchi) com tema Digimon: monte uma
+**equipe de até 3 Digimon**, cuide deles, alimente, brinque, treine no
+**Digimon Card Battle** e digievolua por 7 linhas evolutivas com 39 Digimon.
 
 Esta é uma **versão standalone** do jogo. A versão principal continua sendo
 desenvolvida no Muse (onde o progresso é salvo no servidor); esta cópia é um
@@ -25,10 +25,16 @@ python3 -m http.server 8000
 # e abra http://localhost:8000
 ```
 
-O progresso (Digimon atual, EXP, comidas, brinquedos, Digimon descobertos e
-histórico) é salvo no navegador, em `localStorage`, na chave
+O progresso (equipe, EXP, comidas, brinquedos, Digimon descobertos e
+históricos) é salvo no navegador, em `localStorage`, na chave
 `digimon-tamagotchi-save-v1`. Cada navegador/computador tem seu próprio save.
 Apagar os dados do site zera o jogo.
+
+> **Migração de save:** saves antigos da versão de um único Digimon são
+> migrados automaticamente ao abrir o jogo: o Digimon vira o membro do
+> slot 1 (com barras, EXP, bônus, recordes, histórico e cooldowns
+> preservados), o estoque e a coleção são mantidos, e os slots 2/3 já abrem
+> se ele estiver em Criança/Adulto ou acima. A chave do save não muda.
 
 > **Alertas no celular:** na versão do Muse, o jogo envia alertas de fome, sono
 > e carinho a cada hora. Essa função depende do Muse e **não existe** nesta
@@ -43,15 +49,49 @@ Escolha um dos 4 Digimon Bebê I para começar: **Botamon, Punimon, Pabumon** ou
 Bebê I) e EXP 0. O estoque inicial é de 2 unidades de cada comida (Carne,
 Cenoura e Frutas) e 0 brinquedos.
 
+### Equipe de até 3 Digimon
+
+No topo da tela principal ficam os **3 slots da equipe**, cada um mostrando
+imagem, nome, estágio e nível do membro. O membro **principal** (selecionado,
+com moldura dourada e ★) é quem aparece no LCD e recebe os cuidados
+(alimentar, brincar, água, carinho, digievoluir/de-digievoluir, Status e
+Histórico). Toque em um membro vivo para torná-lo o principal — inclusive
+durante a recuperação do Carinho ou enquanto a equipe dorme (só para ver).
+
+- **Slot 2** abre quando um Digimon da equipe alcança **Criança** (ou acima).
+- **Slot 3** abre quando um Digimon da equipe alcança **Adulto** (ou acima) —
+  o slot travado mostra *"Abre com um Adulto na equipe"*.
+- Os desbloqueios são **permanentes**: de-digievoluir ou morrer não fecha o
+  slot de novo.
+- Slot vazio aberto: toque para escolher um novo membro entre os 4 Bebê I
+  (Botamon, Punimon, Pabumon, Poyomon), com botão **Voltar** para cancelar.
+  O novo membro nasce com barras em 50, EXP 0 e histórico próprio, e vira o
+  principal. Estoque, coleção e os outros membros não são afetados.
+- **Estoque de comidas/brinquedos e coleção (Digimons descobertos) são
+  compartilhados** pela equipe. Barras, EXP, bônus, recordes, histórico e
+  cooldowns (água/carinho) são individuais de cada membro.
+- Alimentar e brincar afetam **só o principal**; o **sono é coletivo** (ver
+  abaixo).
+
 ### Tela principal
 
-O visor verde (LCD) mostra o nome do Digimon, o selo do estágio (Bebê I,
-Bebê II, Criança, Adulto, Perfeito ou Mega), o nível (`Nv. X`), o GIF animado
-do Digimon no centro, a barra de EXP e, nos cantos inferiores do LCD, os
-botões **Status** (esquerda) e **Digievoluir** (direita, dourado, só quando o
-Digimon pode digievoluir). Abaixo do LCD ficam as barras de **Energia, Fome e
-Carinho** e os botões de ação: **Treinar, Alimentar, Dormir, Brincar** e
-**Digimons**. No topo da tela ficam **De-Digievoluir** e **Histórico**.
+Abaixo dos slots da equipe, o visor verde (LCD) mostra o nome do principal, o
+selo do estágio (Bebê I, Bebê II, Criança, Adulto, Perfeito ou Mega), o nível
+(`Nv. X`), o selo **dormindo** quando a equipe dorme, o GIF animado no centro,
+a barra de EXP e, nos cantos inferiores do LCD, os botões **Status** (esquerda)
+e **Digievoluir** (direita, dourado, só quando o principal pode digievoluir).
+Abaixo do LCD ficam as barras de **Energia, Fome e Carinho** do principal e os
+botões de ação: **Treinar, Alimentar, Dormir, Brincar** e **Histórico**. Acima
+do LCD ficam o botão de **menu (☰)** e **De-Digievoluir**.
+
+O **menu lateral** (botão ☰) abre um painel à esquerda, dentro do aparelho e
+abaixo dos slots (que continuam visíveis), ocupando cerca de 70% da largura —
+o restante da tela principal continua visível, sem escurecer. Fecha pelo **✕**,
+tocando na área visível à direita ou tocando de novo no ☰. Ele tem dois
+botões:
+
+- **Banco de Digimons** — reservado para uma função futura (ainda sem ação).
+- **Todos Digimons** — abre a coleção dos 39 Digimon (fecha o menu).
 
 As mensagens de feedback aparecem como um balão de fala do próprio Digimon
 (ex.: ao comer a comida favorita: *"Hmm, minha favorita! Que delícia!"*).
@@ -59,22 +99,33 @@ Erros e bloqueios aparecem como texto simples no LCD.
 
 ### Decaimento, sono e morte
 
-Enquanto o Digimon está acordado, ele perde **Energia −1/hora, Fome −1/hora e
-Carinho −0,5/hora**. O decaimento continua passando mesmo com o jogo fechado
-(o jogo calcula o tempo decorrido quando é aberto novamente).
+Enquanto a equipe está acordada, **cada membro** perde **Energia −1/hora,
+Fome −1/hora e Carinho −0,5/hora** — inclusive os não selecionados. O
+decaimento continua passando mesmo com o jogo fechado (o jogo calcula o tempo
+decorrido quando é aberto novamente).
 
-**Dormir:** o Digimon dorme por no máximo **8 horas** e acorda sozinho depois
-disso. Dormindo, ele **não perde Energia nem Carinho**, perde **Fome −0,5/hora**
-e **recupera Energia +6,25 a cada 30 minutos** (até o máximo do estágio). Se
-acordar antes, fica com a energia recuperada até ali. Enquanto dorme, os outros
-botões ficam desativados.
+**Dormir (coletivo):** o botão **Dormir** coloca **toda a equipe** para dormir
+por no máximo **8 horas**; depois disso a equipe acorda sozinha (o tempo que
+passar das 8h conta como tempo acordado). Dormindo, cada membro **não perde
+Energia nem Carinho**, perde **Fome −0,5/hora** e **recupera Energia +6,25 a
+cada 30 minutos** (até o máximo do estágio dele). Se acordar antes (botão
+**Acordar**), cada um fica com a energia recuperada até ali. Enquanto a equipe
+dorme, cuidar/treinar/digievoluir ficam desativados (dá para trocar o
+principal só para ver). Se o principal estiver em recuperação do Carinho, o
+Dormir fica bloqueado — selecione outro membro saudável para dormir.
 
-**Morte:** se **Energia OU Fome chegar a 0**, o Digimon morre. Na tela de
-morte, é possível recomeçar com um novo Digimon (o histórico é zerado).
+**Morte (por membro):** se a **Energia OU a Fome de um membro chegar a 0**,
+ele morre — os outros continuam. Se o principal morrer e houver outro vivo, o
+primeiro vivo vira o principal automaticamente, com um aviso. O slot do membro
+morto pode ser tocado para escolher um **substituto** Bebê I; a coleção, o
+estoque e os outros membros são preservados (nada é zerado). Mesmo se todos
+morrerem, a tela principal continua utilizável para escolher substitutos.
 
-**Carinho zerado:** se o Carinho chegar a 0, só o botão **Brincar** fica
-disponível e os outros ficam desativados. Os demais botões só voltam quando o
-Carinho chegar a **50**.
+**Carinho zerado (por membro):** se o Carinho de um membro chegar a 0, ele
+entra em **recuperação**: os cuidados e o treino dele ficam bloqueados, exceto
+o **Carinho grátis** (+5, 1x a cada 30 min, no modal Brincar), até o Carinho
+chegar a **50**. Os outros membros não são afetados — troque o principal para
+continuar cuidando deles.
 
 ### Alimentar
 
@@ -115,27 +166,36 @@ Abre um modal com 3 opções:
 A ação antiga de acariciar grátis sem limite não existe mais: o único carinho
 grátis é a opção Carinho durante a recuperação.
 
-### Digimons (coleção)
+Os brinquedos (Ursinho e Bola) ficam bloqueados quando a Energia está em 10
+ou menos, pois cada uso custa −5 de Energia. A opção Carinho continua
+disponível durante a recuperação.
 
-Mostra os **39 Digimon** em grade (máximo 5 colunas), ordenados pelo número do
-Grindosaur. Os descobertos aparecem com imagem e nome; os não descobertos
-aparecem como silhueta preta e `???`. Ao clicar, abre uma janela com as
-informações (estágio, número, atributo, tipo, personalidade, habilidade e
-atributos base Lv.1). Para o Digimon atual, a janela mostra os atributos
-atuais (base + crescimento + herdado).
+### Todos Digimons (coleção)
+
+Acessível pelo menu lateral (☰ → **Todos Digimons**). Mostra os **39 Digimon**
+em grade (máximo 5 colunas), ordenados pelo número do Grindosaur. A coleção é
+**compartilhada pela equipe**. Os descobertos aparecem com imagem e nome; os
+não descobertos aparecem como silhueta preta e `???`. Ao clicar, abre uma
+janela com as informações (estágio, número, atributo, tipo, personalidade,
+habilidade e atributos base Lv.1). Para o principal selecionado, a janela
+mostra os atributos atuais dele (base + crescimento + herdado).
 
 ### Histórico
 
-Mostra a linha do tempo de digievoluções e de-digievoluções daquele Digimon,
-do **Bebê I até a forma atual**, com a imagem de cada forma. Se recomeçar com
-um novo Digimon, o histórico é zerado.
+O botão **Histórico** fica na fileira de ações da tela principal. Mostra a
+linha do tempo de digievoluções e de-digievoluções **do principal
+selecionado**, do **Bebê I até a forma atual**, com a imagem de cada forma.
+Cada membro tem o seu próprio histórico; um substituto começa um histórico
+novo.
 
 ### Status
 
 O botão **Status** (canto inferior esquerdo do LCD) abre um modal com o
-status completo do Digimon: nível, **EXP de progressão** (atual / próximo
-nível), **EXP histórica** e os 7 atributos com o detalhamento
-**base + crescimento + herdado = final**.
+status completo do principal: nível, **EXP de progressão** (atual / próximo
+nível), **EXP histórica**, os 7 atributos com o detalhamento
+**base + crescimento + herdado = final** e, em destaque dourado, o **TOTAL**
+(soma dos 7 atributos finais, incluindo a DEF — o mesmo TOTAL da carta de
+personagem dele no mini jogo).
 
 ### De-Digievoluir
 
@@ -181,6 +241,9 @@ Digimon.
   Nv. 10.
 - **Digievoluir exige o Nv. 5** do estágio atual: 90 / 530 / 1.250 / 2.810 /
   5.800 de EXP. O Mega é o estágio final e não tem próxima digievolução.
+- Ao digievoluir, a nova forma começa no **Nv. 0** e precisa conquistar a
+  EXP do zero para subir de nível no novo estágio (a EXP histórica e os
+  bônus de atributos são preservados).
 - A barra de EXP da tela principal mostra o progresso para o **próximo nível**
   (rótulo `EXP {total} / {EXP do próximo nível}`); no nível máximo, a barra
   fica cheia / MAX.
@@ -190,13 +253,15 @@ Digimon.
 - **EXP histórica:** tudo que o Digimon já ganhou na vida. Nunca é apagada
   nem reduzida — nem na digievolução, nem na de-digievolução. Serve para
   registrar a jornada.
-- **EXP de progressão:** determina o nível atual. É **mantida na
-  digievolução** e **reiniciada para 0 na de-digievolução** (novo ciclo).
+- **EXP de progressão:** determina o nível atual. É **reiniciada para 0 na
+  digievolução** (a nova forma começa no **Nv. 0**) e **também na
+  de-digievolução** (novo ciclo).
 - Os ganhos de EXP somam nos dois contadores ao mesmo tempo.
 
-Formas de ganhar EXP: vencer o mini jogo (**+20 EXP**, ou **+70 EXP** no modo
-Carta de Personagem), comer a comida favorita (**+10 EXP**), Ursinho
-(**+15 EXP**) e Bola (**+5 EXP**).
+Formas de ganhar EXP: vencer o mini jogo (Modo Clássico: **principal +40 EXP,
+cada outro membro vivo +20 EXP**; Carta de Personagem: **principal +90 EXP,
+cada outro membro vivo +70 EXP**), comer a comida favorita (**+10 EXP**, só o
+principal), Ursinho (**+15 EXP**) e Bola (**+5 EXP**).
 
 ### Máximo das barras por estágio
 
@@ -293,15 +358,29 @@ Ao clicar em **Treinar**, aparece um modal com as duas opções:
 
 1. **Modo Clássico:** as 3 cartas do jogador e as 3 do adversário são
    sorteadas entre os 39 Digimon, com os **atributos base Lv.1** (sem bônus).
-2. **Jogar Carta de Personagem:** o **Digimon ativo do jogador entra na mão**
-   como uma carta especial (com moldura dourada e selo "Seu Digimon"), usando
-   seus **atributos reais no início da partida** (base + crescimento +
-   herdado, calculados pelo sistema de progressão). As outras 2 cartas são
-   sorteadas sem repetir e sem repetir a espécie do personagem; a mão do
-   adversário tem 3 cartas aleatórias, todas diferentes entre si e da espécie
-   do personagem (as 6 cartas da partida são distintas). Os atributos da
-   carta de personagem são registrados num **snapshot no início da partida**:
-   mudanças durante a partida não alteram as cartas.
+2. **Jogar Carta de Personagem:** os **membros elegíveis da equipe** entram na
+   mão como cartas especiais (moldura dourada e selo "Seu Digimon"), usando os
+   **atributos reais deles no início da partida** (base + crescimento +
+   herdado, calculados pelo sistema de progressão): com 3 elegíveis, a mão é
+   só a equipe; com 2 ou 1, o restante da mão é completado com cartas
+   aleatórias base Lv.1. As cartas aleatórias e as do adversário não repetem
+   as espécies que já estão na mão do jogador (se dois membros elegíveis forem
+   da mesma espécie, os dois entram como cartas pessoais e essa espécie fica
+   fora do sorteio). Os atributos das cartas de personagem são registrados num
+   **snapshot no início da partida**: mudanças durante a partida não alteram
+   as cartas.
+
+**Quem participa:** nos dois modos, participam os membros **elegíveis** —
+vivos, com **Energia acima de 10, Fome acima de 10 e Carinho acima de 5**, sem
+estar em recuperação do Carinho, e com a equipe acordada. Membro bloqueado
+(Energia/Fome em 10 ou menos, Carinho em 5 ou menos, em recuperação ou morto)
+não vira carta de personagem e **não paga os custos** da partida — mas, na
+vitória, **ganha EXP** como os demais. Se **nenhum** membro estiver elegível,
+o Treinar fica indisponível (com explicação), mesmo que o principal esteja
+bem — e vice-versa: dá para treinar mesmo com o principal bloqueado, desde
+que outro membro esteja elegível. O **principal** da partida é o membro
+selecionado no início dela (ele recebe a EXP maior na vitória, mesmo se
+estiver bloqueado).
 
 ### As cartas e o TOTAL
 
@@ -313,11 +392,12 @@ Ao clicar em **Treinar**, aparece um modal com as duas opções:
   o estágio. As cartas **não** mostram o tipo nem os valores individuais
   (e a DEF não é exibida).
 
-**TOTAL = HP + SP + ATK + INT + SPI + SPD**
+**TOTAL = HP + SP + ATK + DEF + INT + SPI + SPD**
 
-- Usa os valores base Lv.1 do Grindosaur (ou os atributos finais do Digimon
+- Usa os valores base Lv.1 do Grindosaur (ou os atributos finais do membro
   no modo Carta de Personagem).
-- A **DEF não entra** no cálculo.
+- A **DEF entra** no cálculo (soma dos 7 atributos), embora não seja exibida
+  na carta. É o mesmo TOTAL mostrado no modal **Status**.
 
 ### Rodadas
 
@@ -362,29 +442,42 @@ decide o maior TOTAL.
 
 ### Custos e bloqueios
 
-- Toda partida **concluída** custa **−5 de Energia e −5 de Fome**,
-  descontados **ao final** da partida (vitória, derrota ou empate).
-- **Perder** a partida custa também **−5 de Carinho**.
+- Toda partida **concluída** custa **−5 de Energia e −5 de Fome** para cada
+  **participante** (membro elegível no início da partida), descontados **ao
+  final** (vitória, derrota ou empate). Membro bloqueado/morto não participa
+  e **não paga nada**.
+- **Perder** a partida custa também **−5 de Carinho** para os participantes
+  (pode jogar um participante na recuperação do Carinho 0, e os custos podem
+  matar um participante — a morte é individual, com substituição pelo slot).
 - Empate custa Energia e Fome, mas não Carinho.
-- **Sair no meio** da partida sem terminar não cobra nada.
-- O botão **Treinar é bloqueado** quando Energia, Fome ou Carinho está em
-  **5 ou menos**.
-- Se o jogador estiver na tela do mini jogo e Energia, Fome ou Carinho
-  chegar a 5 ou menos, o jogo **volta automaticamente** para a tela
-  principal, com uma mensagem explicando (a verificação acontece ao abrir o
-  mini jogo e ao fim de uma partida, mostrando o resultado primeiro).
+- **Sair no meio** da partida sem terminar não cobra nada nem dá EXP.
+- O botão **Treinar é bloqueado** quando **nenhum** membro está elegível
+  (todos com Energia/Fome em 10 ou menos, Carinho em 5 ou menos, em
+  recuperação, mortos, ou equipe dormindo).
+- Os brinquedos (Ursinho e Bola) ficam bloqueados quando a Energia do
+  principal está em **10 ou menos**, pois cada uso custa −5 de Energia.
+- Se, ao fim de uma partida, **qualquer membro vivo** estiver com Energia ou
+  Fome em 10 ou menos (ou Carinho em 5 ou menos), o jogo **volta
+  automaticamente e imediatamente** para a tela principal, **sem mostrar a
+  tela de resultado**, com um aviso nomeando quem está baixo.
+- **Jogar de novo** (revanche) reavalia tudo: o principal passa a ser o
+  selecionado no início da revanche, e se houver membro baixo ou nenhum
+  elegível, a revanche **não começa** e o jogo volta à tela principal.
 - O custo está no ícone **"i"** no topo da tela do mini jogo.
 
 ### Recompensas (só na vitória)
 
 | | Modo Clássico | Carta de Personagem |
 |---|---|---|
-| EXP | +20 | **+70** (+20 e bônus de +50) |
+| EXP do principal | **+40** | **+90** |
+| EXP de cada outro membro vivo | +20 | +70 |
 | Comidas | 1 (50%), 2 (30%) ou 3 (20%), tipos aleatórios (Carne, Cenoura, Frutas) | igual |
 | Brinquedos | 0 (40%), 1 (40%) ou 2 (20%), tipos aleatórios (Ursinho, Bola) | igual |
 
-Derrota e empate **não dão recompensa**. A EXP da vitória soma na EXP de
-progressão e na EXP histórica.
+A EXP da vitória vai para **todos os membros vivos, inclusive os bloqueados**
+que não participaram; comidas e brinquedos vão para o **estoque
+compartilhado**. Derrota e empate **não dão recompensa**. A EXP soma na EXP de
+progressão e na EXP histórica de cada membro.
 
 ### Tela de resultado
 
@@ -392,15 +485,16 @@ Ao terminar a partida, a tela mostra o placar, o título, a caixa de resultado
 e os botões **Jogar de novo** e **Voltar** (as cartas somem).
 
 - **Vitória:** caixa dourada com **"Vitória"** e a lista do que foi ganho
-  (uma linha por item, com imagem e quantidade, mais a linha de EXP — no modo
-  personagem, a linha **"+50 EXP — bônus Carta de Personagem"** aparece
-  separada).
-- **Derrota:** caixa com **"Derrota"** e a linha **"−5 de Carinho"**.
+  (uma linha de EXP **por membro**, com nome e valor — o principal marcado
+  com "(principal)" —, mais uma linha por comida/brinquedo ganho).
+- **Derrota:** caixa com **"Derrota"** e a linha dos participantes
+  **"−5 de Carinho"**.
 - **Empate:** texto de empate, sem recompensa.
 
 O botão **Jogar de novo** começa outra partida **no mesmo modo** (sem mostrar
-o modal de modo novamente). Para trocar de modo, volte à tela principal e
-clique em Treinar.
+o modal de modo novamente), reavaliando elegibilidade e membro baixo (ver
+Custos e bloqueios). Para trocar de modo, volte à tela principal e clique em
+Treinar.
 
 ---
 

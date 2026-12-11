@@ -3,37 +3,50 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Digimon Tamagotchi</title>
+<title>TS-Digimon</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div id="app">
 
   <header id="app-header">
-    <h1>DIGIMON TAMAGOTCHI</h1>
-    <p class="subtitle">Cuide, treine e digievolua o seu Digimon</p>
+    <h1>TS-DIGIMON</h1>
+    <p class="subtitle">Cuide, treine e digievolua a sua equipe de até 3 Digimon</p>
   </header>
 
   <!-- ============ TELA INICIAL / ESCOLHA DO DIGIMON ============ -->
   <section id="screen-starter" class="screen">
-    <h2>Escolha o seu Digimon!</h2>
-    <p class="hint">Selecione um Digimon Bebê I para começar a sua jornada.</p>
+    <h2 id="starter-title">Escolha o seu Digimon!</h2>
+    <p class="hint" id="starter-hint">Selecione um Digimon Bebê I para começar a sua jornada.</p>
     <div id="starter-grid"></div>
+    <button id="starter-cancel" class="btn btn-action hidden" onclick="cancelStarter()">Voltar</button>
   </section>
 
   <!-- ============ TELA PRINCIPAL ============ -->
   <section id="screen-main" class="screen">
     <div id="device">
+      <div id="team-slots"></div>
+
+      <div id="device-body">
       <div id="top-buttons">
+        <button id="btn-menu" class="btn btn-small" onclick="toggleMenu()" aria-label="Abrir menu">☰</button>
         <button id="btn-dedigivolve" class="btn btn-small" onclick="openDedigivolveModal()">De-Digievoluir</button>
-        <button id="btn-history" class="btn btn-small" onclick="showHistory()">Histórico</button>
       </div>
+
+      <!-- Menu lateral (dentro do aparelho, abaixo dos slots) -->
+      <div id="menu-catcher" class="hidden" onclick="closeMenu()"></div>
+      <nav id="side-menu" class="hidden">
+        <button id="side-menu-close" onclick="closeMenu()" aria-label="Fechar menu">✕</button>
+        <button class="btn side-menu-btn" onclick="void(0)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg>Banco de Digimons</button>
+        <button class="btn side-menu-btn" onclick="openDexFromMenu()"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>Todos Digimons</button>
+      </nav>
 
       <div id="lcd">
         <div id="lcd-head">
           <span id="pet-name">—</span>
           <span id="pet-stage" class="stage-badge">—</span>
           <span id="pet-level" class="level-badge">Nv. 1</span>
+          <span id="pet-sleeping" class="sleeping-badge hidden">dormindo</span>
         </div>
 
         <div id="lcd-bubble" class="bubble hidden"><span id="bubble-text"></span></div>
@@ -77,8 +90,9 @@
         <button id="btn-feed" class="btn btn-action" onclick="openFeedModal()">Alimentar</button>
         <button id="btn-sleep" class="btn btn-action" onclick="toggleSleep()">Dormir</button>
         <button id="btn-play" class="btn btn-action" onclick="openPlayModal()">Brincar</button>
-        <button id="btn-dex" class="btn btn-action" onclick="showDex()">Digimons</button>
+        <button id="btn-history" class="btn btn-action" onclick="showHistory()">Histórico</button>
       </div>
+      </div><!-- /device-body -->
     </div>
   </section>
 
@@ -93,7 +107,7 @@
   <!-- ============ TELA HISTÓRICO ============ -->
   <section id="screen-history" class="screen">
     <h2>Histórico de Digievolução</h2>
-    <p class="hint">Do Bebê I até a forma atual.</p>
+    <p class="hint" id="history-hint">Do Bebê I até a forma atual.</p>
     <div id="history-list"></div>
     <button class="btn btn-action" onclick="showMain()">Voltar</button>
   </section>
@@ -135,13 +149,6 @@
     </div>
   </section>
 
-  <!-- ============ TELA DE MORTE ============ -->
-  <section id="screen-death" class="screen">
-    <h2>Seu Digimon morreu...</h2>
-    <img id="death-img" src="" alt="Digimon">
-    <p id="death-text">A Energia ou a Fome chegou a 0. Cuide melhor do seu próximo Digimon!</p>
-    <button class="btn btn-action" onclick="restartGame()">Começar de novo</button>
-  </section>
 
   <!-- ============ MODAL GENÉRICO ============ -->
   <div id="modal-overlay" class="hidden" onclick="if(event.target===this) closeModal()">

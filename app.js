@@ -1,15 +1,17 @@
 /* ============================================================================
-   Digimon Tamagotchi — versão standalone (HTML/CSS/JS, localStorage)
+   TS-Digimon — versão standalone (HTML/CSS/JS, localStorage)
    Cópia standalone da versão do Muse. O jogo do Muse continua sendo a
    versão principal; esta é uma exportação jogável para GitHub Pages.
    Regras: DOCUMENTAÇÃO OFICIAL v1.0 (novo-sistema-progressao.md),
-   v3-spec.md, novos-modos-mini-jogo.md e Regras-Mini-Jogo-Digimon-Card-Battle.md
+   v3-spec.md, novos-modos-mini-jogo.md, especificacao-sistema-equipe-3-digimons.pdf
+   e Regras-Mini-Jogo-Digimon-Card-Battle.md
    ============================================================================ */
 'use strict';
 
 /* ---------------- Dados dos 39 Digimon (Grindosaur / Time Stranger, Lv.1) --- */
 // hp/sp/atk/def/int/spi/spd = valores base Lv.1. TOTAL do mini jogo =
-// HP+SP+ATK+INT+SPI+SPD (DEF não entra). num = nº do Grindosaur.
+// HP+SP+ATK+DEF+INT+SPI+SPD (soma dos 7 atributos; DEF não é exibida na
+// carta). num = nº do Grindosaur.
 const DIGIMON = [
   { id:'botamon',            name:'Botamon',            stage:0, attr:'Sem dados', type:'Slime',      pers:'Ousado',     hp:308,  sp:200,  atk:125, def:135, int:150,  spi:130, spd:115, num:6,   skill:'Acid Bubbles',        ride:false },
   { id:'koromon',            name:'Koromon',            stage:1, attr:'Sem dados', type:'Lesser',     pers:'Ousado',     hp:399,  sp:136,  atk:215, def:155, int:80,   spi:110, spd:140, num:9,   skill:'Bubbles',              ride:false },
@@ -194,9 +196,9 @@ function computeTransfer(base, level) {
   ATTRS.forEach(a => { out[a] = Math.ceil(growth[a] * pct); });
   return out;
 }
-/* TOTAL do mini jogo: HP+SP+ATK+INT+SPI+SPD (DEF não entra). */
+/* TOTAL do mini jogo e do Status: soma dos 7 atributos, incluindo DEF. */
 function totalOf(attrs) {
-  return attrs.hp + attrs.sp + attrs.atk + attrs.int + attrs.spi + attrs.spd;
+  return attrs.hp + attrs.sp + attrs.atk + attrs.def + attrs.int + attrs.spi + attrs.spd;
 }
 /* Vantagem de atributo: Vacina > Vírus > Dados > Vacina. Retorna 'a', 'b' ou null. */
 function advantageOf(attrA, attrB) {
@@ -272,202 +274,479 @@ function fmtTime(ms) {
   return m + ':' + (ss < 10 ? '0' : '') + ss;
 }
 
-/* ---------------- Estado (localStorage) ---------------- */
+/* ---------------- Estado (localStorage) — v2: equipe de até 3 ----------------
+   Save v2 (mesma chave): { version:2, team:[membro|null x3], selected,
+   unlock2, unlock3, sleeping, sleepStart, lastSeen, discovered, inventory,
+   toys }. Cada membro: { digimonId, energy, hunger, affection, expProg,
+   expHist, inherited, records, history, waterReadyAt, caressReadyAt,
+   recovery, dead }. Sono é coletivo; estoque e coleção são compartilhados. */
 let S = null;            // estado salvo
 let currentScreen = 'screen-starter';
 let bubbleTimer = null;
 let msgTimer = null;
+let pendingSlot = 0;     // slot aguardando escolha de inicial
+let menuOpen = false;
 
-function newGameState(starterId) {
-  const now = Date.now();
-  const inherited = {};
-  ATTRS.forEach(a => { inherited[a] = 0; });
+const STARTERS = ['botamon', 'punimon', 'pabumon', 'poyomon'];
+
+function emptyInherited() { const o = {}; ATTRS.forEach(a => { o[a] = 0; }); return o; }
+function newMember(starterId) {
   return {
-    version: 1,
-    pet: {
-      digimonId: starterId, energy: 50, hunger: 50, affection: 50,
-      expProg: 0, expHist: 0, inherited: inherited, records: {},
-      sleeping: false, sleepStart: null, lastSeen: now,
-      waterReadyAt: 0, caressReadyAt: 0, recovery: false, dead: false,
-    },
-    discovered: [starterId],
+    digimonId: starterId, energy: 50, hunger: 50, affection: 50,
+    expProg: 0, expHist: 0, inherited: emptyInherited(), records: {},
     history: [{ digimonId: starterId, kind: 'start' }],
+    waterReadyAt: 0, caressReadyAt: 0, recovery: false, dead: false,
+  };
+}
+function newGameState(starterId, now) {
+  return {
+    version: 2,
+    team: [newMember(starterId), null, null],
+    selected: 0, unlock2: false, unlock3: false,
+    sleeping: false, sleepStart: null, lastSeen: now || Date.now(),
+    discovered: [starterId],
     inventory: { carne: 2, cenoura: 2, frutas: 2 },
     toys: { ursinho: 0, bola: 0 },
   };
 }
+function num(v, dflt) { return (typeof v === 'number' && isFinite(v)) ? v : dflt; }
+function normalizeMember(m, fallbackHistory) {
+  if (!m || !DIGI_BY_ID[m.digimonId]) return null;
+  const inherited = emptyInherited();
+  if (m.inherited) ATTRS.forEach(a => { inherited[a] = num(m.inherited[a], 0); });
+  const records = {};
+  if (m.records && typeof m.records === 'object') {
+    Object.keys(m.records).forEach(k => {
+      if (m.records[k] && typeof m.records[k] === 'object') {
+        records[k] = {};
+        ATTRS.forEach(a => { records[k][a] = num(m.records[k][a], 0); });
+      }
+    });
+  }
+  let history = Array.isArray(m.history) ? m.history : fallbackHistory;
+  history = (history || []).filter(h => h && DIGI_BY_ID[h.digimonId])
+    .map(h => ({ digimonId: h.digimonId, kind: h.kind || 'start' }));
+  if (!history.length) history = [{ digimonId: m.digimonId, kind: 'start' }];
+  return {
+    digimonId: m.digimonId,
+    energy: num(m.energy, 50), hunger: num(m.hunger, 50), affection: num(m.affection, 50),
+    expProg: num(m.expProg, 0), expHist: num(m.expHist, 0),
+    inherited: inherited, records: records, history: history,
+    waterReadyAt: num(m.waterReadyAt, 0), caressReadyAt: num(m.caressReadyAt, 0),
+    recovery: !!m.recovery, dead: !!m.dead,
+  };
+}
+function normalizeStock(obj, keys, dflt) {
+  const out = {};
+  keys.forEach(k => { out[k] = Math.max(0, Math.floor(num(obj && obj[k], dflt))); });
+  return out;
+}
+/* Migração v1 -> v2 (idempotente e tolerante) + defaulting de campos. */
+function migrateSave(raw, now) {
+  if (!raw || typeof raw !== 'object') return null;
+  now = now || Date.now();
+  let st;
+  if (Array.isArray(raw.team)) {
+    // já é v2 (ou formato parcial): normaliza sem perder dados
+    st = {
+      version: 2,
+      team: [0, 1, 2].map(i => normalizeMember(raw.team[i])),
+      selected: Math.max(0, Math.min(2, Math.floor(num(raw.selected, 0)))),
+      unlock2: !!raw.unlock2, unlock3: !!raw.unlock3,
+      sleeping: !!raw.sleeping,
+      sleepStart: raw.sleepStart == null ? null : num(raw.sleepStart, null),
+      lastSeen: num(raw.lastSeen, now),
+      discovered: Array.isArray(raw.discovered) ? raw.discovered.filter(id => DIGI_BY_ID[id]) : [],
+      inventory: normalizeStock(raw.inventory, FOOD_ORDER, 0),
+      toys: normalizeStock(raw.toys, Object.keys(TOYS), 0),
+    };
+  } else if (raw.pet && DIGI_BY_ID[raw.pet.digimonId]) {
+    // v1: um único pet -> slot 1; histórico global -> histórico do membro
+    const member = normalizeMember(raw.pet, raw.history);
+    const stage = DIGI_BY_ID[member.digimonId].stage;
+    st = {
+      version: 2,
+      team: [member, null, null],
+      selected: 0,
+      unlock2: stage >= 2,           // Criança ou acima abre o slot 2
+      unlock3: stage >= 3,           // Adulto ou acima abre o slot 3
+      sleeping: !!raw.pet.sleeping,
+      sleepStart: raw.pet.sleepStart == null ? null : num(raw.pet.sleepStart, null),
+      lastSeen: num(raw.pet.lastSeen, now),
+      discovered: Array.isArray(raw.discovered) ? raw.discovered.filter(id => DIGI_BY_ID[id]) : [],
+      inventory: normalizeStock(raw.inventory, FOOD_ORDER, 0),
+      toys: normalizeStock(raw.toys, Object.keys(TOYS), 0),
+    };
+  } else {
+    return null;
+  }
+  st.team.forEach(m => {
+    if (m && st.discovered.indexOf(m.digimonId) === -1) st.discovered.push(m.digimonId);
+  });
+  if (!st.team.some(m => m)) return null;
+  if (st.sleeping && st.sleepStart == null) { st.sleeping = false; }
+  updateUnlocks(st);
+  ensureSelected(st);
+  return st;
+}
 function save() {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* armazenamento indisponível */ }
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* armazenamento indisponível */ }
 }
 function loadSave() {
   try {
+    if (typeof localStorage === 'undefined') return null;
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    const st = JSON.parse(raw);
-    if (!st || !st.pet || !DIGI_BY_ID[st.pet.digimonId]) return null;
-    return st;
+    return migrateSave(JSON.parse(raw), Date.now());
   } catch (e) { return null; }
 }
-function petStageIdx(st) { return DIGI_BY_ID[st.pet.digimonId].stage; }
-function petLevel(st) { return levelFor(petStageIdx(st), st.pet.expProg); }
-function statMax(st) { return STAGE_MAX[petStageIdx(st)]; }
-function addExp(st, n) { st.pet.expProg += n; st.pet.expHist += n; }
 
-/* ---------------- Passagem do tempo (decaimento, sono, morte) ---------------- */
-function applyAwakeDecay(pet, hours) {
-  pet.energy = Math.max(0, pet.energy - 1 * hours);
-  pet.hunger = Math.max(0, pet.hunger - 1 * hours);
-  pet.affection = Math.max(0, pet.affection - 0.5 * hours);
+/* ---------------- Equipe: helpers ---------------- */
+function memberStageIdx(m) { return DIGI_BY_ID[m.digimonId].stage; }
+function memberLevel(m) { return levelFor(memberStageIdx(m), m.expProg); }
+function memberMax(m) { return STAGE_MAX[memberStageIdx(m)]; }
+function selMember(st) { return st.team[st.selected] || null; }
+function aliveSlots(st) {
+  const out = [];
+  st.team.forEach((m, i) => { if (m && !m.dead) out.push(i); });
+  return out;
 }
+function slotUnlocked(st, i) { return i === 0 || (i === 1 ? st.unlock2 : st.unlock3); }
+/* Desbloqueios permanentes: slot 2 com um Criança+ na equipe; slot 3 com um
+   Adulto+. Nunca volta a travar (de-digievolução/morte não relockam). */
+function updateUnlocks(st) {
+  st.team.forEach(m => {
+    if (!m) return;
+    const stage = memberStageIdx(m);
+    if (stage >= 2) st.unlock2 = true;
+    if (stage >= 3) st.unlock3 = true;
+  });
+  if (st.unlock3) st.unlock2 = true;
+}
+/* Se o principal morreu/está vazio e há outro vivo, seleciona o primeiro vivo.
+   Se todos morreram, mantém a seleção (o slot morto permite substituição). */
+function ensureSelected(st) {
+  const cur = st.team[st.selected];
+  if (cur && !cur.dead) return false;
+  const alive = aliveSlots(st);
+  if (alive.length) { st.selected = alive[0]; return true; }
+  return false;
+}
+function addExpMember(m, n) { m.expProg += n; m.expHist += n; }
+/* Escolhe/substitui o membro de um slot por um Bebê I inicial. */
+function chooseStarterInto(st, slot, starterId) {
+  if (!slotUnlocked(st, slot)) return { ok: false, error: 'Slot bloqueado.' };
+  if (STARTERS.indexOf(starterId) === -1) return { ok: false, error: 'Inicial inválido.' };
+  st.team[slot] = newMember(starterId);
+  if (st.discovered.indexOf(starterId) === -1) st.discovered.push(starterId);
+  st.selected = slot;
+  return { ok: true };
+}
+function isLowMember(m) { return !!m && !m.dead && (m.energy <= 10 || m.hunger <= 10 || m.affection <= 5); }
+function lowSlots(st) {
+  const out = [];
+  st.team.forEach((m, i) => { if (isLowMember(m)) out.push(i); });
+  return out;
+}
+/* Elegível para o mini jogo: vivo, Energia>10, Fome>10, Carinho>5, sem
+   recuperação e equipe acordada. */
+function isEligible(st, m) {
+  return !!m && !m.dead && !m.recovery && !st.sleeping &&
+    m.energy > 10 && m.hunger > 10 && m.affection > 5;
+}
+function eligibleSlots(st) {
+  const out = [];
+  st.team.forEach((m, i) => { if (isEligible(st, m)) out.push(i); });
+  return out;
+}
+function canTrain(st) {
+  if (st.sleeping) return { ok: false, error: 'A equipe está dormindo.' };
+  const elig = eligibleSlots(st);
+  if (!elig.length) {
+    return { ok: false, error: 'Nenhum Digimon pode treinar agora: é preciso Energia e Fome acima de 10 e Carinho acima de 5 (sem estar em recuperação).' };
+  }
+  return { ok: true, eligible: elig };
+}
+
+/* ---------------- Passagem do tempo (todos os membros, sono coletivo) ---- */
+function applyAwakeDecay(m, hours) {
+  m.energy = Math.max(0, m.energy - 1 * hours);
+  m.hunger = Math.max(0, m.hunger - 1 * hours);
+  m.affection = Math.max(0, m.affection - 0.5 * hours);
+}
+function applySleepSegment(m, hours) {
+  m.energy = Math.min(memberMax(m), m.energy + 12.5 * hours); // +6,25 a cada 30 min
+  m.hunger = Math.max(0, m.hunger - 0.5 * hours);
+  // Carinho não muda dormindo
+}
+function settleMember(m) {
+  if (m.affection <= 0) { m.affection = 0; m.recovery = true; }
+  if (m.affection >= 50) m.recovery = false;
+}
+function checkMemberDeath(m) {
+  if (!m.dead && (m.energy <= 0 || m.hunger <= 0)) {
+    m.energy = Math.max(0, m.energy);
+    m.hunger = Math.max(0, m.hunger);
+    m.dead = true;
+    return true;
+  }
+  return false;
+}
+/* Aplica o tempo decorrido desde lastSeen em segmentos (acordado antes do
+   sono, dormindo até o teto de 8h, acordado depois) — sempre pelo DELTA do
+   segmento, nunca pelo total dormido a cada chamada. */
 function applyTimePassage(st, now) {
-  const pet = st.pet;
-  if (!pet || pet.dead) return { woke: false, died: false };
-  let elapsed = now - pet.lastSeen;
-  if (elapsed <= 0) { pet.lastSeen = now; return { woke: false, died: false }; }
-  const hoursTotal = elapsed / 3600000;
-  let woke = false;
-  if (pet.sleeping && pet.sleepStart != null) {
-    const sleptMs = now - pet.sleepStart;
-    const sleptHours = Math.min(sleptMs / 3600000, 8);
-    const max = STAGE_MAX[DIGI_BY_ID[pet.digimonId].stage];
-    pet.energy = Math.min(max, pet.energy + 12.5 * sleptHours); // +6,25 a cada 30 min
-    pet.hunger = Math.max(0, pet.hunger - 0.5 * sleptHours);
-    if (sleptMs >= 8 * 3600000) { pet.sleeping = false; pet.sleepStart = null; woke = true; }
-    const remainHours = hoursTotal - sleptHours;
-    if (remainHours > 0) applyAwakeDecay(pet, remainHours);
+  const result = { woke: false, died: [], diedNames: [] };
+  if (!st || !st.team) return result;
+  let elapsed = now - st.lastSeen;
+  if (elapsed <= 0) { st.lastSeen = now; return result; }
+  const H = 3600000;
+  let segments; // [{kind:'awake'|'sleep', hours}]
+  if (st.sleeping && st.sleepStart != null) {
+    const sleepEnd = st.sleepStart + 8 * H;
+    const beforeMs = Math.max(0, Math.min(now, st.sleepStart) - st.lastSeen);
+    const sleepMs = Math.max(0, Math.min(now, sleepEnd) - Math.max(st.lastSeen, st.sleepStart));
+    const afterMs = Math.max(0, now - Math.max(st.lastSeen, sleepEnd));
+    segments = [
+      { kind: 'awake', hours: beforeMs / H },
+      { kind: 'sleep', hours: sleepMs / H },
+      { kind: 'awake', hours: afterMs / H },
+    ];
+    if (now >= sleepEnd) { st.sleeping = false; st.sleepStart = null; result.woke = true; }
   } else {
-    applyAwakeDecay(pet, hoursTotal);
+    segments = [{ kind: 'awake', hours: elapsed / H }];
   }
-  if (pet.affection <= 0) { pet.affection = 0; pet.recovery = true; }
-  if (pet.affection >= 50) pet.recovery = false;
-  pet.lastSeen = now;
-  let died = false;
-  if (pet.energy <= 0 || pet.hunger <= 0) {
-    pet.energy = Math.max(0, pet.energy);
-    pet.hunger = Math.max(0, pet.hunger);
-    pet.dead = true;
-    died = true;
-  }
-  return { woke, died };
+  st.team.forEach((m, i) => {
+    if (!m || m.dead) return;
+    segments.forEach(seg => {
+      if (m.dead || seg.hours <= 0) return;
+      if (seg.kind === 'sleep') applySleepSegment(m, seg.hours);
+      else applyAwakeDecay(m, seg.hours);
+      settleMember(m);
+      if (checkMemberDeath(m)) { result.died.push(i); result.diedNames.push(DIGI_BY_ID[m.digimonId].name); }
+    });
+    settleMember(m);
+  });
+  st.lastSeen = now;
+  if (!aliveSlots(st).length) { st.sleeping = false; st.sleepStart = null; }
+  ensureSelected(st);
+  return result;
 }
 
 /* ---------------- Digievolução / De-digievolução (regras v1.0) ---------------- */
-function transferPreview(st) {
-  const pet = st.pet;
-  const cur = DIGI_BY_ID[pet.digimonId];
-  const level = levelFor(cur.stage, pet.expProg);
-  const base = baseStats(pet.digimonId);
+function transferPreview(st, slot) {
+  const m = st.team[slot == null ? st.selected : slot];
+  const cur = DIGI_BY_ID[m.digimonId];
+  const level = levelFor(cur.stage, m.expProg);
+  const base = baseStats(m.digimonId);
   const transfer = computeTransfer(base, level);
-  const rec = pet.records[cur.stage] || {};
+  const rec = m.records[cur.stage] || {};
   const added = {};
   ATTRS.forEach(a => { added[a] = Math.max(0, transfer[a] - (rec[a] || 0)); });
   return { transfer, added, level };
 }
-function doDigivolve(st, targetId) {
-  const pet = st.pet;
-  const cur = DIGI_BY_ID[pet.digimonId];
+function doDigivolve(st, targetId, slot) {
+  const m = st.team[slot == null ? st.selected : slot];
+  if (!m || m.dead) return { ok: false, error: 'Digimon indisponível.' };
+  const cur = DIGI_BY_ID[m.digimonId];
   const stage = cur.stage;
-  const level = levelFor(stage, pet.expProg);
-  if (pet.sleeping) return { ok: false, error: 'O Digimon está dormindo.' };
-  if (pet.recovery) return { ok: false, error: 'Recupere o Carinho primeiro.' };
+  const level = levelFor(stage, m.expProg);
+  if (st.sleeping) return { ok: false, error: 'A equipe está dormindo.' };
+  if (m.recovery) return { ok: false, error: 'Recupere o Carinho primeiro.' };
   if (level < 5) return { ok: false, error: 'Ainda não pode digievoluir (precisa do Nv. 5).' };
-  if (!EVOLVE[pet.digimonId] || EVOLVE[pet.digimonId].indexOf(targetId) === -1) {
+  if (!EVOLVE[m.digimonId] || EVOLVE[m.digimonId].indexOf(targetId) === -1) {
     return { ok: false, error: 'Evolução inválida.' };
   }
-  const prev = transferPreview(st);
-  const rec = pet.records[stage] || {};
+  const prev = transferPreview(st, slot == null ? st.selected : slot);
+  const rec = m.records[stage] || {};
   ATTRS.forEach(a => {
     rec[a] = Math.max(rec[a] || 0, prev.transfer[a]);
-    pet.inherited[a] = (pet.inherited[a] || 0) + prev.added[a];
+    m.inherited[a] = (m.inherited[a] || 0) + prev.added[a];
   });
-  pet.records[stage] = rec;
+  m.records[stage] = rec;
+  m.expProg = 0; // a nova forma começa no Nv. 0 (EXP histórica preservada)
   const newMax = STAGE_MAX[DIGI_BY_ID[targetId].stage];
-  pet.energy = Math.min(newMax, pet.energy + 10);
-  pet.hunger = Math.min(newMax, pet.hunger + 10);
-  pet.affection = Math.min(newMax, pet.affection + 10);
-  pet.digimonId = targetId;
+  m.energy = Math.min(newMax, m.energy + 10);
+  m.hunger = Math.min(newMax, m.hunger + 10);
+  m.affection = Math.min(newMax, m.affection + 10);
+  m.digimonId = targetId;
   if (st.discovered.indexOf(targetId) === -1) st.discovered.push(targetId);
-  st.history.push({ digimonId: targetId, kind: 'evolve' });
+  m.history.push({ digimonId: targetId, kind: 'evolve' });
+  updateUnlocks(st);
   return { ok: true, transfer: prev.transfer, added: prev.added };
 }
-function doDedigivolve(st) {
-  const pet = st.pet;
-  const prevId = PREV[pet.digimonId];
+function doDedigivolve(st, slot) {
+  const m = st.team[slot == null ? st.selected : slot];
+  if (!m || m.dead) return { ok: false, error: 'Digimon indisponível.' };
+  const prevId = PREV[m.digimonId];
   if (!prevId) return { ok: false, error: 'Não há forma anterior.' };
-  if (pet.sleeping) return { ok: false, error: 'O Digimon está dormindo.' };
-  if (pet.recovery) return { ok: false, error: 'Recupere o Carinho primeiro.' };
-  pet.expProg = 0; // novo ciclo; EXP histórica e bônus preservados
-  pet.digimonId = prevId;
-  pet.energy = Math.max(1, pet.energy - 10);
-  pet.hunger = Math.max(1, pet.hunger - 10);
-  pet.affection = Math.max(0, pet.affection - 10);
-  st.history.push({ digimonId: prevId, kind: 'dedigivolve' });
+  if (st.sleeping) return { ok: false, error: 'A equipe está dormindo.' };
+  if (m.recovery) return { ok: false, error: 'Recupere o Carinho primeiro.' };
+  m.expProg = 0; // novo ciclo; EXP histórica e bônus preservados
+  m.digimonId = prevId;
+  m.energy = Math.max(1, m.energy - 10);
+  m.hunger = Math.max(1, m.hunger - 10);
+  m.affection = Math.max(0, m.affection - 10);
+  settleMember(m);
+  m.history.push({ digimonId: prevId, kind: 'dedigivolve' });
+  // desbloqueios de slot são permanentes: não relocka
   return { ok: true, prevId };
 }
 
-/* ---------------- Ações do dia a dia ---------------- */
-function doFeed(st, foodId) {
-  const pet = st.pet;
-  if (pet.sleeping) return { ok: false, error: 'O Digimon está dormindo.' };
-  if (pet.recovery) return { ok: false, error: 'Recupere o Carinho primeiro.' };
+/* ---------------- Ações do dia a dia (só o membro selecionado) ---------------- */
+function careGuard(st, m) {
+  if (!m) return 'Nenhum Digimon selecionado.';
+  if (m.dead) return 'Este Digimon morreu. Toque no slot dele para escolher um substituto.';
+  if (st.sleeping) return 'A equipe está dormindo.';
+  if (m.recovery) return 'Recupere o Carinho primeiro.';
+  return null;
+}
+function doFeed(st, foodId, slot) {
+  const m = st.team[slot == null ? st.selected : slot];
+  const err = careGuard(st, m);
+  if (err) return { ok: false, error: err };
   if ((st.inventory[foodId] || 0) <= 0) return { ok: false, error: 'Você não tem ' + FOODS[foodId].name + ' no estoque.' };
-  const pref = foodPreference(pet.digimonId);
-  const max = statMax(st);
+  const pref = foodPreference(m.digimonId);
+  const max = memberMax(m);
   let kind = 'neutral';
   if (foodId === pref.fav) {
-    pet.hunger = Math.min(max, pet.hunger + 15);
-    pet.energy = Math.min(max, pet.energy + 5);
-    addExp(st, 10);
+    m.hunger = Math.min(max, m.hunger + 15);
+    m.energy = Math.min(max, m.energy + 5);
+    addExpMember(m, 10);
     kind = 'fav';
   } else if (foodId === pref.disliked) {
-    pet.hunger = Math.max(0, pet.hunger - 5);
+    m.hunger = Math.max(0, m.hunger - 5);
     kind = 'bad';
   } else {
-    pet.hunger = Math.min(max, pet.hunger + 10);
+    m.hunger = Math.min(max, m.hunger + 10);
   }
   st.inventory[foodId]--;
   return { ok: true, kind };
 }
-function doWater(st, now) {
-  const pet = st.pet;
-  if (pet.sleeping) return { ok: false, error: 'O Digimon está dormindo.' };
-  if (pet.recovery) return { ok: false, error: 'Recupere o Carinho primeiro.' };
-  if (now < pet.waterReadyAt) return { ok: false, error: 'A Água estará pronta em ' + fmtTime(pet.waterReadyAt - now) + '.' };
-  pet.hunger = Math.min(statMax(st), pet.hunger + 2);
-  pet.waterReadyAt = now + 30 * 60 * 1000;
+function doWater(st, now, slot) {
+  const m = st.team[slot == null ? st.selected : slot];
+  const err = careGuard(st, m);
+  if (err) return { ok: false, error: err };
+  if (now < m.waterReadyAt) return { ok: false, error: 'A Água estará pronta em ' + fmtTime(m.waterReadyAt - now) + '.' };
+  m.hunger = Math.min(memberMax(m), m.hunger + 2);
+  m.waterReadyAt = now + 30 * 60 * 1000;
   return { ok: true };
 }
-function doToy(st, toyId) {
-  const pet = st.pet;
+function doToy(st, toyId, slot) {
+  const m = st.team[slot == null ? st.selected : slot];
   const toy = TOYS[toyId];
-  if (pet.sleeping) return { ok: false, error: 'O Digimon está dormindo.' };
-  if (pet.recovery) return { ok: false, error: 'Recupere o Carinho primeiro.' };
+  const err = careGuard(st, m);
+  if (err) return { ok: false, error: err };
   if ((st.toys[toyId] || 0) <= 0) return { ok: false, error: 'Você não tem ' + toy.name + ' no estoque.' };
-  pet.energy = Math.max(0, pet.energy - 5);
-  pet.affection = Math.min(statMax(st), pet.affection + toy.carinho);
-  addExp(st, toy.exp);
+  if (m.energy <= 10) return { ok: false, error: 'Energia muito baixa para brincar (10 ou menos).' };
+  m.energy = Math.max(0, m.energy - 5);
+  m.affection = Math.min(memberMax(m), m.affection + toy.carinho);
+  addExpMember(m, toy.exp);
   st.toys[toyId]--;
-  if (pet.affection >= 50) pet.recovery = false;
+  settleMember(m);
   return { ok: true };
 }
-function doCaress(st, now) {
-  const pet = st.pet;
-  if (!pet.recovery) return { ok: false, error: 'O Carinho gratuito só está disponível durante a recuperação.' };
-  if (now < pet.caressReadyAt) return { ok: false, error: 'O Carinho estará pronto em ' + fmtTime(pet.caressReadyAt - now) + '.' };
-  pet.affection = Math.min(statMax(st), pet.affection + 5);
-  pet.caressReadyAt = now + 30 * 60 * 1000;
-  if (pet.affection >= 50) pet.recovery = false;
+function doCaress(st, now, slot) {
+  const m = st.team[slot == null ? st.selected : slot];
+  if (!m || m.dead) return { ok: false, error: 'Digimon indisponível.' };
+  if (st.sleeping) return { ok: false, error: 'A equipe está dormindo.' };
+  if (!m.recovery) return { ok: false, error: 'O Carinho gratuito só está disponível durante a recuperação.' };
+  if (now < m.caressReadyAt) return { ok: false, error: 'O Carinho estará pronto em ' + fmtTime(m.caressReadyAt - now) + '.' };
+  m.affection = Math.min(memberMax(m), m.affection + 5);
+  m.caressReadyAt = now + 30 * 60 * 1000;
+  settleMember(m);
   return { ok: true };
 }
+/* Verifica morte de todos; retorna slots que morreram agora. */
 function checkDeath(st) {
-  const pet = st.pet;
-  if (!pet.dead && (pet.energy <= 0 || pet.hunger <= 0)) {
-    pet.energy = Math.max(0, pet.energy);
-    pet.hunger = Math.max(0, pet.hunger);
-    pet.dead = true;
-    return true;
+  const died = [];
+  st.team.forEach((m, i) => { if (m && checkMemberDeath(m)) died.push(i); });
+  if (died.length) ensureSelected(st);
+  return died;
+}
+
+/* ---------------- Mini jogo: lógica de partida (equipe) ---------------- */
+function makeCard(id, isCharacter, charAttrs, slot) {
+  const d = DIGI_BY_ID[id];
+  const attrs = isCharacter ? charAttrs : baseStats(id);
+  return {
+    id: id, name: d.name, stageIdx: d.stage, attr: d.attr,
+    img: gifFor(id), total: totalOf(attrs), isCharacter: !!isCharacter,
+    stats: attrs, slot: slot == null ? null : slot,
+  };
+}
+/* Monta a partida com snapshot: principal, participantes (elegíveis nos dois
+   modos) e cartas. Bloqueados/mortos nunca viram carta de personagem. */
+function buildMatch(st, mode, rng) {
+  const check = canTrain(st);
+  if (!check.ok) return { ok: false, error: check.error };
+  const participants = check.eligible.slice();
+  const principalSlot = st.selected;
+  const pool = shuffle(DIGIMON.map(d => d.id), rng);
+  let playerHand;
+  if (mode === 'character') {
+    playerHand = participants.map(slot => {
+      const m = st.team[slot];
+      const fa = finalAttrs(m.digimonId, memberLevel(m), m.inherited);
+      return makeCard(m.digimonId, true, fa.final, slot); // snapshot dos atributos finais
+    });
+    const inHand = playerHand.map(c => c.id);
+    const rest = pool.filter(id => inHand.indexOf(id) === -1);
+    let k = 0;
+    while (playerHand.length < 3) { playerHand.push(makeCard(rest[k++])); }
+    playerHand = shuffle(playerHand, rng);
+    const handIds = playerHand.map(c => c.id);
+    const oppPool = pool.filter(id => handIds.indexOf(id) === -1);
+    var oppHand = [makeCard(oppPool[0]), makeCard(oppPool[1]), makeCard(oppPool[2])];
+  } else {
+    playerHand = [makeCard(pool[0]), makeCard(pool[1]), makeCard(pool[2])];
+    oppHand = [makeCard(pool[3]), makeCard(pool[4]), makeCard(pool[5])];
   }
-  return false;
+  return {
+    ok: true, mode: mode, principalSlot: principalSlot,
+    participantSlots: participants, aliveSlots: aliveSlots(st),
+    playerHand: playerHand, oppHand: oppHand,
+    round: 1, scoreP: 0, scoreO: 0, selected: -1, over: false, result: null,
+  };
+}
+/* Aplica o fim da partida: EXP de vitória para TODOS os vivos (inclusive
+   bloqueados), custos só para os participantes. Retorna o resumo. */
+function applyMatchEnd(st, match, outcome, rng) {
+  const win = outcome === 'win';
+  const loss = outcome === 'lose';
+  const expLines = [];
+  if (win) {
+    match.aliveSlots.forEach(slot => {
+      const m = st.team[slot];
+      if (!m) return;
+      const principal = slot === match.principalSlot;
+      const amount = match.mode === 'character'
+        ? (principal ? 90 : 70)
+        : (principal ? 40 : 20);
+      addExpMember(m, amount);
+      expLines.push({ slot: slot, name: DIGI_BY_ID[m.digimonId].name, amount: amount, principal: principal });
+    });
+  }
+  const foods = win ? randomFoods(rng) : {};
+  const toys = win ? randomToys(rng) : {};
+  Object.keys(foods).forEach(f => { st.inventory[f] = (st.inventory[f] || 0) + foods[f]; });
+  Object.keys(toys).forEach(t => { st.toys[t] = (st.toys[t] || 0) + toys[t]; });
+  match.participantSlots.forEach(slot => {
+    const m = st.team[slot];
+    if (!m || m.dead) return;
+    m.energy = Math.max(0, m.energy - 5);
+    m.hunger = Math.max(0, m.hunger - 5);
+    if (loss) m.affection = Math.max(0, m.affection - 5);
+    settleMember(m);
+  });
+  const died = checkDeath(st);
+  const low = lowSlots(st);
+  return {
+    win: win, loss: loss, expLines: expLines, foods: foods, toys: toys,
+    died: died, diedNames: died.map(i => DIGI_BY_ID[st.team[i].digimonId].name),
+    lowSlots: low, lowNames: low.map(i => DIGI_BY_ID[st.team[i].digimonId].name),
+    autoReturn: low.length > 0,
+  };
 }
 
 /* ---------------- Utilidades de interface ---------------- */
@@ -502,7 +781,7 @@ function showMsg(text) {
   m.textContent = text;
   m.classList.remove('hidden');
   if (msgTimer) clearTimeout(msgTimer);
-  msgTimer = setTimeout(() => { m.classList.add('hidden'); }, 3500);
+  msgTimer = setTimeout(() => { m.classList.add('hidden'); }, 4500);
 }
 function openModal(html) {
   el('modal-content').innerHTML = html;
@@ -512,10 +791,36 @@ function closeModal() { el('modal-overlay').classList.add('hidden'); }
 function gifFor(id) { return 'assets/' + id + '.gif'; }
 function stageColor(idx) { return STAGE_COLORS[idx]; }
 
-/* ---------------- Telas: início, principal, coleção, histórico ---------------- */
+/* ---------------- Menu lateral ---------------- */
+function setMenu(open) {
+  menuOpen = open;
+  const menu = el('side-menu');
+  const catcher = el('menu-catcher');
+  if (menu) menu.classList.toggle('hidden', !open);
+  if (catcher) catcher.classList.toggle('hidden', !open);
+}
+function toggleMenu() {
+  if (!menuOpen) {
+    const m = selMember(S);
+    if (S.sleeping) { showMsg('A equipe está dormindo.'); return; }
+    if (m && !m.dead && m.recovery) { showMsg('Recupere o Carinho primeiro.'); return; }
+  }
+  setMenu(!menuOpen);
+}
+function closeMenu() { setMenu(false); }
+function openDexFromMenu() { closeMenu(); showDex(); }
+
+/* ---------------- Telas: escolha de inicial (por slot), principal -------- */
 function renderStarter() {
-  const starters = ['botamon', 'punimon', 'pabumon', 'poyomon'];
-  el('starter-grid').innerHTML = starters.map(id => {
+  const adding = !!(S && S.team.some(m => m));
+  el('starter-title').textContent = adding
+    ? 'Escolha um Digimon para o slot ' + (pendingSlot + 1) + '!'
+    : 'Escolha o seu Digimon!';
+  el('starter-hint').textContent = adding
+    ? 'Selecione um Digimon Bebê I para entrar na equipe. O estoque e a coleção são mantidos.'
+    : 'Selecione um Digimon Bebê I para começar a sua jornada.';
+  el('starter-cancel').classList.toggle('hidden', !adding);
+  el('starter-grid').innerHTML = STARTERS.map(id => {
     const d = DIGI_BY_ID[id];
     return '<div class="starter-card" onclick="chooseStarter(\'' + id + '\')">' +
       '<img src="' + gifFor(id) + '" alt="' + esc(d.name) + '">' +
@@ -525,88 +830,143 @@ function renderStarter() {
       '</div>';
   }).join('');
 }
-function chooseStarter(id) {
-  S = newGameState(id);
-  save();
-  showMain();
-  renderMain();
-}
-function restartGame() {
-  try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
-  S = null;
-  closeModal();
+function showStarterForSlot(slot) {
+  pendingSlot = slot;
+  closeMenu();
   renderStarter();
   showScreen('screen-starter');
+}
+function cancelStarter() { showMain(); }
+function chooseStarter(id) {
+  if (!S || !S.team.some(m => m)) {
+    S = newGameState(id);
+  } else {
+    const res = chooseStarterInto(S, pendingSlot, id);
+    if (!res.ok) { showMain(); showMsg(res.error); return; }
+  }
+  save();
+  showMain();
+  say('Olá! Eu sou ' + DIGI_BY_ID[id].name + '!');
+}
+
+function renderSlots() {
+  el('team-slots').innerHTML = S.team.map((m, i) => {
+    if (!slotUnlocked(S, i)) {
+      const text = i === 2 ? 'Abre com um Adulto na equipe' : 'Abre com um Criança na equipe';
+      return '<button class="team-slot locked" onclick="tapSlot(' + i + ')">' +
+        '<span class="slot-lock">🔒</span><span class="slot-name">Slot ' + (i + 1) + '</span>' +
+        '<span class="slot-sub">' + text + '</span></button>';
+    }
+    if (!m) {
+      return '<button class="team-slot empty" onclick="tapSlot(' + i + ')">' +
+        '<span class="slot-plus">+</span><span class="slot-name">Slot ' + (i + 1) + ' vazio</span>' +
+        '<span class="slot-sub">Toque para escolher</span></button>';
+    }
+    const d = DIGI_BY_ID[m.digimonId];
+    const cls = 'team-slot' + (i === S.selected ? ' principal' : '') + (m.dead ? ' dead' : '');
+    return '<button class="' + cls + '" onclick="tapSlot(' + i + ')">' +
+      '<img src="' + gifFor(m.digimonId) + '" alt="' + esc(d.name) + '">' +
+      '<span class="slot-name">' + esc(d.name) + (i === S.selected ? ' ★' : '') + '</span>' +
+      '<span class="slot-sub">' + (m.dead ? 'Morreu — toque p/ substituir' : STAGES[d.stage] + ' · Nv. ' + memberLevel(m)) + '</span>' +
+      '</button>';
+  }).join('');
+}
+function tapSlot(i) {
+  if (!slotUnlocked(S, i)) {
+    showMsg(i === 2 ? 'Abre com um Adulto na equipe.' : 'Abre com um Criança na equipe.');
+    return;
+  }
+  const m = S.team[i];
+  if (!m || m.dead) { showStarterForSlot(i); return; }
+  S.selected = i;
+  save();
+  renderMain();
 }
 
 function renderMain() {
   if (!S) return;
-  const pet = S.pet;
-  const d = DIGI_BY_ID[pet.digimonId];
-  const stage = d.stage;
-  const level = levelFor(stage, pet.expProg);
-  const max = STAGE_MAX[stage];
-  const nextExp = nextLevelExp(stage, level);
-  const floorExp = levelFloorExp(stage, level);
+  ensureSelected(S);
+  renderSlots();
+  const m = selMember(S);
+  const hasAlive = !!(m && !m.dead);
+  const d = m ? DIGI_BY_ID[m.digimonId] : null;
 
-  el('pet-name').textContent = d.name;
-  el('pet-stage').textContent = STAGES[stage];
-  el('pet-level').textContent = 'Nv. ' + level;
-  const img = el('pet-img');
-  img.src = gifFor(pet.digimonId);
-  img.alt = d.name;
-
-  const fill = nextExp ? Math.max(0, Math.min(1, (pet.expProg - floorExp) / (nextExp - floorExp))) : 1;
-  el('exp-fill').style.width = (fill * 100).toFixed(1) + '%';
-  el('exp-label').textContent = nextExp ? ('EXP ' + pet.expProg + ' / ' + nextExp) : ('EXP ' + pet.expProg + ' / MAX');
-  el('exp-hist').textContent = 'EXP histórica: ' + pet.expHist;
-
-  el('bar-energy-fill').style.width = Math.max(0, Math.min(100, pet.energy / max * 100)) + '%';
-  el('bar-hunger-fill').style.width = Math.max(0, Math.min(100, pet.hunger / max * 100)) + '%';
-  el('bar-affection-fill').style.width = Math.max(0, Math.min(100, pet.affection / max * 100)) + '%';
-  el('val-energy').textContent = fmt(pet.energy);
-  el('val-hunger').textContent = fmt(pet.hunger);
-  el('val-affection').textContent = fmt(pet.affection);
+  if (m) {
+    const stage = d.stage;
+    const level = memberLevel(m);
+    const max = STAGE_MAX[stage];
+    const nextExp = nextLevelExp(stage, level);
+    const floorExp = levelFloorExp(stage, level);
+    el('pet-name').textContent = d.name;
+    el('pet-stage').textContent = STAGES[stage];
+    el('pet-level').textContent = 'Nv. ' + level;
+    el('pet-sleeping').classList.toggle('hidden', !(S.sleeping && hasAlive));
+    const img = el('pet-img');
+    img.src = gifFor(m.digimonId);
+    img.alt = d.name;
+    img.classList.toggle('dead-img', m.dead);
+    const fill = nextExp ? Math.max(0, Math.min(1, (m.expProg - floorExp) / (nextExp - floorExp))) : 1;
+    el('exp-fill').style.width = (fill * 100).toFixed(1) + '%';
+    el('exp-label').textContent = nextExp ? ('EXP ' + m.expProg + ' / ' + nextExp) : ('EXP ' + m.expProg + ' / MAX');
+    el('exp-hist').textContent = 'EXP histórica: ' + m.expHist;
+    el('bar-energy-fill').style.width = Math.max(0, Math.min(100, m.energy / max * 100)) + '%';
+    el('bar-hunger-fill').style.width = Math.max(0, Math.min(100, m.hunger / max * 100)) + '%';
+    el('bar-affection-fill').style.width = Math.max(0, Math.min(100, m.affection / max * 100)) + '%';
+    el('val-energy').textContent = fmt(m.energy);
+    el('val-hunger').textContent = fmt(m.hunger);
+    el('val-affection').textContent = fmt(m.affection);
+  } else {
+    el('pet-name').textContent = '—';
+    el('pet-stage').textContent = '—';
+    el('pet-level').textContent = 'Nv. —';
+    el('pet-sleeping').classList.add('hidden');
+  }
 
   const sleepTimer = el('sleep-timer');
-  if (pet.sleeping && pet.sleepStart != null) {
-    const sleptMin = Math.floor((Date.now() - pet.sleepStart) / 60000);
+  if (S.sleeping && S.sleepStart != null) {
+    const sleptMin = Math.floor((Date.now() - S.sleepStart) / 60000);
     const leftMin = Math.max(0, 480 - sleptMin);
-    sleepTimer.textContent = 'Dormindo... acorda automaticamente em ' + Math.floor(leftMin / 60) + 'h' + String(leftMin % 60).padStart(2, '0');
+    sleepTimer.textContent = 'Dormindo... recuperando energia. Acorda automaticamente em ' + Math.floor(leftMin / 60) + 'h' + String(leftMin % 60).padStart(2, '0') + '.';
     sleepTimer.classList.remove('hidden');
   } else {
     sleepTimer.classList.add('hidden');
   }
 
-  // Estados dos botões
-  const lowAny = pet.energy <= 5 || pet.hunger <= 5 || pet.affection <= 5;
-  const locked = pet.sleeping || pet.recovery;
-  el('btn-train').disabled = locked || lowAny;
+  // Estados dos botões (principal selecionado; Treinar depende da equipe)
+  const recovery = hasAlive && m.recovery;
+  const locked = !hasAlive || S.sleeping || recovery;
+  el('btn-train').disabled = !canTrain(S).ok;
   el('btn-feed').disabled = locked;
-  el('btn-sleep').disabled = pet.recovery;
-  el('btn-sleep').textContent = pet.sleeping ? 'Acordar' : 'Dormir';
-  el('btn-play').disabled = pet.sleeping;
-  el('btn-dex').disabled = locked;
-  el('btn-dedigivolve').disabled = locked || !PREV[pet.digimonId];
+  el('btn-sleep').disabled = !hasAlive || recovery;
+  el('btn-sleep').textContent = S.sleeping ? 'Acordar' : 'Dormir';
+  el('btn-play').disabled = !hasAlive || S.sleeping;
   el('btn-history').disabled = locked;
+  el('btn-dedigivolve').disabled = locked || !m || !PREV[m.digimonId];
   el('btn-status').disabled = locked;
+  el('btn-menu').disabled = S.sleeping || recovery;
 
-  const canEvolve = level >= 5 && stage < 5 && !pet.sleeping && !pet.recovery;
+  const canEvolve = hasAlive && d && memberLevel(m) >= 5 && d.stage < 5 && !S.sleeping && !m.recovery;
   el('btn-digivolve').classList.toggle('hidden', !canEvolve);
 }
 function showMain() {
-  if (!S) { renderStarter(); showScreen('screen-starter'); return; }
-  if (S.pet.dead) { renderDeath(); showScreen('screen-death'); return; }
+  if (!S) { pendingSlot = 0; renderStarter(); showScreen('screen-starter'); return; }
+  closeMenu();
   renderMain();
   showScreen('screen-main');
 }
-function renderDeath() {
-  const d = DIGI_BY_ID[S.pet.digimonId];
-  el('death-img').src = gifFor(S.pet.digimonId);
-  el('death-img').alt = d.name;
-  el('death-text').textContent = d.name + ' morreu... A Energia ou a Fome chegou a 0. Cuide melhor do seu próximo Digimon!';
+function afterCareAction(diedSlots) {
+  save();
+  if (diedSlots && diedSlots.length) {
+    const names = diedSlots.map(i => DIGI_BY_ID[S.team[i].digimonId].name).join(', ');
+    renderMain();
+    showMsg(names + ' morreu... Toque no slot para escolher um substituto.');
+    return true;
+  }
+  renderMain();
+  return false;
 }
 
+/* ---------------- Coleção e histórico ---------------- */
 function renderDex() {
   const sorted = DIGIMON.slice().sort((a, b) => a.num - b.num);
   el('dex-count').textContent = S.discovered.length + '/39';
@@ -631,13 +991,13 @@ function openDexDetails(id) {
       '<p style="text-align:center">Nº ' + String(d.num).padStart(3, '0') + '</p>');
     return;
   }
-  const isPet = S.pet.digimonId === id;
+  const m = selMember(S);
   let statsHtml = '';
-  if (isPet) {
-    const level = petLevel(S);
-    const fa = finalAttrs(id, level, S.pet.inherited);
+  if (m && !m.dead && m.digimonId === id) {
+    const level = memberLevel(m);
+    const fa = finalAttrs(id, level, m.inherited);
     statsHtml = '<p style="text-align:center"><b>Atributos atuais</b> (Nv. ' + level + ')</p><table class="status-table"><tr><th>Atributo</th><th>Base</th><th>Cresc.</th><th>Herdado</th><th>Final</th></tr>' +
-      ATTRS.map(a => '<tr><td>' + ATTR_LABEL[a] + '</td><td>' + fa.base[a] + '</td><td>+' + fa.growth[a] + '</td><td>+' + (S.pet.inherited[a] || 0) + '</td><td><b>' + fa.final[a] + '</b></td></tr>').join('') + '</table>';
+      ATTRS.map(a => '<tr><td>' + ATTR_LABEL[a] + '</td><td>' + fa.base[a] + '</td><td>+' + fa.growth[a] + '</td><td>+' + (m.inherited[a] || 0) + '</td><td><b>' + fa.final[a] + '</b></td></tr>').join('') + '</table>';
   } else {
     statsHtml = '<p style="text-align:center"><b>Atributos base Lv.1</b></p><table class="status-table"><tr>' + ATTRS.map(a => '<th>' + ATTR_LABEL[a] + '</th>').join('') + '</tr><tr>' + ATTRS.map(a => '<td>' + d[a] + '</td>').join('') + '</tr></table>';
   }
@@ -650,42 +1010,54 @@ function openDexDetails(id) {
 }
 
 function renderHistory() {
-  const items = S.history.map((h, i) => {
+  const m = selMember(S);
+  const history = m ? m.history : [];
+  el('history-hint').textContent = m
+    ? 'Histórico de ' + DIGI_BY_ID[m.digimonId].name + ' — do Bebê I até a forma atual.'
+    : 'Do Bebê I até a forma atual.';
+  el('history-list').innerHTML = history.map((h, i) => {
     const d = DIGI_BY_ID[h.digimonId];
     const kind = h.kind === 'start' ? 'Começou a jornada' : (h.kind === 'evolve' ? 'Digievoluiu' : 'De-digievoluiu');
-    const current = i === S.history.length - 1;
+    const current = i === history.length - 1;
     return '<div class="hist-item' + (current ? ' current' : '') + '">' +
       '<img src="' + gifFor(h.digimonId) + '" alt="' + esc(d.name) + '">' +
       '<div class="name">' + esc(d.name) + (current ? ' ★' : '') + '</div>' +
       '<div class="kind">' + kind + ' · ' + STAGES[d.stage] + '</div>' +
       '</div>' + (current ? '' : '<div class="hist-arrow">↓</div>');
   }).join('');
-  el('history-list').innerHTML = items;
 }
 function showHistory() { renderHistory(); showScreen('screen-history'); }
 
 /* ---------------- Modais: Status, Alimentar, Brincar ---------------- */
+function statusTotal(m) {
+  const fa = finalAttrs(m.digimonId, memberLevel(m), m.inherited);
+  return totalOf(fa.final);
+}
 function openStatusModal() {
-  const pet = S.pet;
-  const d = DIGI_BY_ID[pet.digimonId];
-  const level = petLevel(S);
+  const m = selMember(S);
+  if (!m) return;
+  const d = DIGI_BY_ID[m.digimonId];
+  const level = memberLevel(m);
   const nextExp = nextLevelExp(d.stage, level);
-  const fa = finalAttrs(pet.digimonId, level, pet.inherited);
+  const fa = finalAttrs(m.digimonId, level, m.inherited);
   openModal('<h3>Status — ' + esc(d.name) + '</h3>' +
     '<div class="status-lines">' +
     '<p><b>Nível:</b> ' + level + ' (' + STAGES[d.stage] + ')</p>' +
-    '<p><b>EXP de progressão:</b> ' + pet.expProg + (nextExp ? ' / ' + nextExp + ' (próximo nível)' : ' (nível máximo)') + '</p>' +
-    '<p><b>EXP histórica:</b> ' + pet.expHist + '</p>' +
+    '<p><b>EXP de progressão:</b> ' + m.expProg + (nextExp ? ' / ' + nextExp + ' (próximo nível)' : ' (nível máximo)') + '</p>' +
+    '<p><b>EXP histórica:</b> ' + m.expHist + '</p>' +
     '</div>' +
     '<table class="status-table"><tr><th>Atributo</th><th>Base</th><th>Cresc.</th><th>Herdado</th><th>Final</th></tr>' +
-    ATTRS.map(a => '<tr><td>' + ATTR_LABEL[a] + '</td><td>' + fa.base[a] + '</td><td>+' + fa.growth[a] + '</td><td>+' + (pet.inherited[a] || 0) + '</td><td><b>' + fa.final[a] + '</b></td></tr>').join('') +
+    ATTRS.map(a => '<tr><td>' + ATTR_LABEL[a] + '</td><td>' + fa.base[a] + '</td><td>+' + fa.growth[a] + '</td><td>+' + (m.inherited[a] || 0) + '</td><td><b>' + fa.final[a] + '</b></td></tr>').join('') +
     '</table>' +
-    '<p style="margin-top:8px;font-size:12px">O valor entre parênteses no jogo é o bônus herdado. O crescimento vem do nível atual; o bônus herdado vem das digievoluções anteriores.</p>');
+    '<div class="status-total">TOTAL <span>' + totalOf(fa.final) + '</span></div>' +
+    '<p style="margin-top:8px;font-size:12px">O TOTAL é a soma dos 7 atributos finais (incluindo DEF) — o mesmo TOTAL da carta de personagem no mini jogo. O crescimento vem do nível atual; o bônus herdado vem das digievoluções anteriores.</p>');
 }
 function openFeedModal() {
+  const m = selMember(S);
+  if (!m) return;
   const now = Date.now();
-  const waterReady = now >= S.pet.waterReadyAt;
-  const waterLabel = waterReady ? 'Pronta!' : ('Pronta em ' + fmtTime(S.pet.waterReadyAt - now));
+  const waterReady = now >= m.waterReadyAt;
+  const waterLabel = waterReady ? 'Pronta!' : ('Pronta em ' + fmtTime(m.waterReadyAt - now));
   const rows = FOOD_ORDER.map(fid => {
     const f = FOODS[fid];
     const qty = S.inventory[fid] || 0;
@@ -694,7 +1066,7 @@ function openFeedModal() {
       '<span><span class="opt-name">' + f.name + '</span><br><span class="opt-desc">O efeito depende da preferência do Digimon</span></span>' +
       '<span class="opt-qty">x' + qty + '</span></button>';
   }).join('');
-  openModal('<h3>Alimentar</h3><div class="opt-list">' + rows +
+  openModal('<h3>Alimentar ' + esc(DIGI_BY_ID[m.digimonId].name) + '</h3><div class="opt-list">' + rows +
     '<button class="opt-item" onclick="drinkWater()">' +
     '<img src="assets/agua.png" alt="Água">' +
     '<span><span class="opt-name">Água</span><br><span class="opt-desc">+2 Fome · grátis · 1x a cada 30 min</span></span>' +
@@ -704,14 +1076,13 @@ function openFeedModal() {
 function feedFood(fid) {
   applyTimePassage(S, Date.now());
   const res = doFeed(S, fid);
-  save();
   closeModal();
-  if (!res.ok) { showMsg(res.error); renderMain(); return; }
-  if (res.kind === 'fav') say(SPEECH.favFood);
-  else if (res.kind === 'bad') say(SPEECH.badFood);
-  else say(SPEECH.neutralFood);
-  if (checkDeath(S)) { save(); renderDeath(); showScreen('screen-death'); return; }
-  renderMain();
+  if (!res.ok) { save(); showMsg(res.error); renderMain(); return; }
+  if (!afterCareAction(checkDeath(S))) {
+    if (res.kind === 'fav') say(SPEECH.favFood);
+    else if (res.kind === 'bad') say(SPEECH.badFood);
+    else say(SPEECH.neutralFood);
+  }
 }
 function drinkWater() {
   applyTimePassage(S, Date.now());
@@ -723,22 +1094,25 @@ function drinkWater() {
   renderMain();
 }
 function openPlayModal() {
+  const m = selMember(S);
+  if (!m) return;
   const now = Date.now();
-  const caressReady = now >= S.pet.caressReadyAt;
-  const caressLabel = S.pet.recovery
-    ? (caressReady ? 'Pronto!' : ('Pronto em ' + fmtTime(S.pet.caressReadyAt - now)))
+  const caressReady = now >= m.caressReadyAt;
+  const caressLabel = m.recovery
+    ? (caressReady ? 'Pronto!' : ('Pronto em ' + fmtTime(m.caressReadyAt - now)))
     : 'Só na recuperação';
   const rows = Object.keys(TOYS).map(tid => {
     const t = TOYS[tid];
     const qty = S.toys[tid] || 0;
-    return '<button class="opt-item" onclick="useToyUI(\'' + tid + '\')" ' + (qty <= 0 ? 'disabled' : '') + '>' +
+    const toyBlocked = qty <= 0 || m.energy <= 10 || m.recovery;
+    return '<button class="opt-item" onclick="useToyUI(\'' + tid + '\')" ' + (toyBlocked ? 'disabled' : '') + '>' +
       '<img src="' + t.img + '" alt="' + t.name + '">' +
       '<span><span class="opt-name">' + t.name + '</span><br><span class="opt-desc">+' + t.carinho + ' Carinho · +' + t.exp + ' EXP · −5 Energia</span></span>' +
       '<span class="opt-qty">x' + qty + '</span></button>';
   }).join('');
-  openModal('<h3>Brincar</h3><div class="opt-list">' + rows +
-    '<button class="opt-item" onclick="useCaressUI()" ' + (!S.pet.recovery || !caressReady ? 'disabled' : '') + '>' +
-    '<img src="' + gifFor(S.pet.digimonId) + '" alt="Carinho">' +
+  openModal('<h3>Brincar com ' + esc(DIGI_BY_ID[m.digimonId].name) + '</h3><div class="opt-list">' + rows +
+    '<button class="opt-item" onclick="useCaressUI()" ' + (!m.recovery || !caressReady ? 'disabled' : '') + '>' +
+    '<img src="' + gifFor(m.digimonId) + '" alt="Carinho">' +
     '<span><span class="opt-name">Carinho</span><br><span class="opt-desc">+5 Carinho · grátis · só durante a recuperação · 1x a cada 30 min</span></span>' +
     '<span class="opt-qty" id="caress-cd">' + caressLabel + '</span></button>' +
     '</div>');
@@ -746,12 +1120,9 @@ function openPlayModal() {
 function useToyUI(tid) {
   applyTimePassage(S, Date.now());
   const res = doToy(S, tid);
-  save();
   closeModal();
-  if (!res.ok) { showMsg(res.error); renderMain(); return; }
-  say(tid === 'ursinho' ? SPEECH.toy1 : SPEECH.toy2);
-  if (checkDeath(S)) { save(); renderDeath(); showScreen('screen-death'); return; }
-  renderMain();
+  if (!res.ok) { save(); showMsg(res.error); renderMain(); return; }
+  if (!afterCareAction(checkDeath(S))) say(tid === 'ursinho' ? SPEECH.toy1 : SPEECH.toy2);
 }
 function useCaressUI() {
   applyTimePassage(S, Date.now());
@@ -763,20 +1134,21 @@ function useCaressUI() {
   renderMain();
 }
 
-/* ---------------- Sono ---------------- */
+/* ---------------- Sono coletivo ---------------- */
 function toggleSleep() {
   applyTimePassage(S, Date.now());
-  const pet = S.pet;
-  if (pet.sleeping) {
-    pet.sleeping = false;
-    pet.sleepStart = null;
+  if (S.sleeping) {
+    S.sleeping = false;
+    S.sleepStart = null;
     save();
     say(SPEECH.wake);
     renderMain();
   } else {
-    if (pet.recovery) { showMsg('Recupere o Carinho primeiro.'); return; }
-    pet.sleeping = true;
-    pet.sleepStart = Date.now();
+    const m = selMember(S);
+    if (!m || m.dead) { showMsg('Escolha um Digimon primeiro.'); return; }
+    if (m.recovery) { showMsg('Recupere o Carinho do principal primeiro (ou selecione outro membro).'); return; }
+    S.sleeping = true;
+    S.sleepStart = Date.now();
     save();
     say(SPEECH.sleep);
     renderMain();
@@ -786,9 +1158,10 @@ function toggleSleep() {
 /* ---------------- Digievolução / De-digievolução (interface) ---------------- */
 let evoSelected = null;
 function openDigivolveModal() {
-  const pet = S.pet;
-  const cur = DIGI_BY_ID[pet.digimonId];
-  const options = EVOLVE[pet.digimonId] || [];
+  const m = selMember(S);
+  if (!m) return;
+  const cur = DIGI_BY_ID[m.digimonId];
+  const options = EVOLVE[m.digimonId] || [];
   if (!options.length) return;
   const prev = transferPreview(S);
   const bonusLines = ATTRS.filter(a => prev.added[a] > 0).map(a => ATTR_LABEL[a] + ' +' + prev.added[a]).join(' · ');
@@ -800,19 +1173,21 @@ function openDigivolveModal() {
       '<div class="name">' + esc(d.name) + '</div><div>' + STAGES[d.stage] + '</div></button>';
   }).join('');
   openModal('<h3>DIGIEVOLUIR?</h3>' +
-    '<div class="evo-preview"><img src="' + gifFor(pet.digimonId) + '" alt="' + esc(cur.name) + '"> ' + esc(cur.name) + ' → ?</div>' +
+    '<div class="evo-preview"><img src="' + gifFor(m.digimonId) + '" alt="' + esc(cur.name) + '"> ' + esc(cur.name) + ' → ?</div>' +
     '<p style="text-align:center">Escolha a próxima forma:</p>' +
     '<div class="evo-choices">' + choices + '</div>' +
     '<div class="transfer-list"><b>Bônus transferido:</b><br>' + (bonusLines || 'Nenhum bônus neste nível (a digievolução no Nv. 5 não transfere bônus).') + '</div>' +
+    '<p style="text-align:center">A nova forma começa no <b>Nv. 0</b> — a EXP de progressão é zerada (a EXP histórica e os bônus são preservados).</p>' +
     '<div class="modal-btns"><button class="btn" onclick="closeModal()">Cancelar</button>' +
     '<button class="btn btn-evolve" onclick="confirmDigivolve()">Digievoluir</button></div>');
 }
 function selectEvoTarget(id) {
   evoSelected = id;
   document.querySelectorAll('.evo-choice').forEach(b => b.classList.toggle('selected', b.getAttribute('data-evo') === id));
+  const m = selMember(S);
   const d = DIGI_BY_ID[id];
   const pv = document.querySelector('.evo-preview');
-  if (pv) pv.innerHTML = '<img src="' + gifFor(S.pet.digimonId) + '" alt=""> ' + esc(DIGI_BY_ID[S.pet.digimonId].name) + ' → <img src="' + gifFor(id) + '" alt=""> ' + esc(d.name);
+  if (pv && m) pv.innerHTML = '<img src="' + gifFor(m.digimonId) + '" alt=""> ' + esc(DIGI_BY_ID[m.digimonId].name) + ' → <img src="' + gifFor(id) + '" alt=""> ' + esc(d.name);
 }
 function confirmDigivolve() {
   if (!evoSelected) return;
@@ -825,15 +1200,16 @@ function confirmDigivolve() {
   renderMain();
 }
 function openDedigivolveModal() {
-  const pet = S.pet;
-  const prevId = PREV[pet.digimonId];
+  const m = selMember(S);
+  if (!m) return;
+  const prevId = PREV[m.digimonId];
   if (!prevId) return;
-  const cur = DIGI_BY_ID[pet.digimonId];
+  const cur = DIGI_BY_ID[m.digimonId];
   const prev = DIGI_BY_ID[prevId];
   const restartLevel = prev.stage === 0 ? 1 : 0;
   openModal('<div class="warning">⚠️</div><h3>De-Digievoluir?</h3>' +
-    '<div class="evo-preview"><img src="' + gifFor(pet.digimonId) + '" alt="' + esc(cur.name) + '"> ' + esc(cur.name) + ' vai voltar para ' + esc(prev.name) + ' <img src="' + gifFor(prevId) + '" alt="' + esc(prev.name) + '"></div>' +
-    '<p><b>Atenção:</b> ao de-digievoluir, a EXP de progressão volta para 0 e o Digimon retorna ao Nv. ' + restartLevel + ' do estágio anterior, começando um novo ciclo de treinamento. A EXP histórica e os bônus de atributos são preservados. Energia, Fome e Carinho perdem 10 pontos cada.</p>' +
+    '<div class="evo-preview"><img src="' + gifFor(m.digimonId) + '" alt="' + esc(cur.name) + '"> ' + esc(cur.name) + ' vai voltar para ' + esc(prev.name) + ' <img src="' + gifFor(prevId) + '" alt="' + esc(prev.name) + '"></div>' +
+    '<p><b>Atenção:</b> ao de-digievoluir, a EXP de progressão volta para 0 e o Digimon retorna ao Nv. ' + restartLevel + ' do estágio anterior, começando um novo ciclo de treinamento. A EXP histórica e os bônus de atributos são preservados. Energia, Fome e Carinho perdem 10 pontos cada. Os slots da equipe já abertos continuam abertos.</p>' +
     '<div class="modal-btns"><button class="btn" onclick="closeModal()">Cancelar</button>' +
     '<button class="btn" style="background:#f0c040" onclick="confirmDedigivolve()">Confirmar</button></div>');
 }
@@ -847,65 +1223,43 @@ function confirmDedigivolve() {
   renderMain();
 }
 function openModeModal() {
+  applyTimePassage(S, Date.now());
+  save();
+  const check = canTrain(S);
+  if (!check.ok) { renderMain(); showMsg(check.error); return; }
+  const m = selMember(S);
+  const principalImg = m && !m.dead ? gifFor(m.digimonId) : 'assets/ciclo-atributos.png';
   openModal('<h3>Treinar — Digimon Card Battle</h3><div class="opt-list">' +
     '<button class="opt-item" onclick="startMatchUI(\'classic\')">' +
     '<img src="assets/ciclo-atributos.png" alt="Modo Clássico">' +
-    '<span><span class="opt-name">Modo Clássico</span><br><span class="opt-desc">3 cartas sorteadas entre os 39 Digimon, com os atributos base Lv.1. Vitória: +20 EXP.</span></span></button>' +
+    '<span><span class="opt-name">Modo Clássico</span><br><span class="opt-desc">3 cartas sorteadas entre os 39 Digimon, com os atributos base Lv.1. Vitória: principal +40 EXP, demais membros +20 EXP.</span></span></button>' +
     '<button class="opt-item" onclick="startMatchUI(\'character\')">' +
-    '<img src="' + gifFor(S.pet.digimonId) + '" alt="Carta de Personagem">' +
-    '<span><span class="opt-name">Jogar Carta de Personagem</span><br><span class="opt-desc">O seu Digimon entra na mão com os atributos atuais dele. Vitória: +70 EXP (+20 e bônus de +50).</span></span></button>' +
+    '<img src="' + principalImg + '" alt="Carta de Personagem">' +
+    '<span><span class="opt-name">Jogar Carta de Personagem</span><br><span class="opt-desc">Os membros elegíveis da equipe entram na mão com os atributos atuais. Vitória: principal +90 EXP, demais membros +70 EXP.</span></span></button>' +
     '</div>');
 }
 function openMinigameInfo() {
   openModal('<h3>Custo da partida</h3>' +
-    '<p>Custo da partida: −5 de Energia e −5 de Fome (descontados ao final da partida).</p>' +
-    '<p>Se perder a partida: −5 de Carinho.</p>' +
-    '<p>Vitória no Modo Clássico: +20 EXP. Vitória no modo Carta de Personagem: +70 EXP.</p>');
+    '<p>Só os Digimon que participam da partida pagam o custo ao final: −5 de Energia e −5 de Fome (vitória, derrota ou empate). Quem está bloqueado não participa e não paga.</p>' +
+    '<p>Se perder a partida: os participantes perdem também −5 de Carinho.</p>' +
+    '<p>Vitória no Modo Clássico: principal +40 EXP e cada outro membro vivo +20 EXP. Vitória no modo Carta de Personagem: principal +90 EXP e cada outro membro vivo +70 EXP.</p>' +
+    '<p>O TOTAL das cartas soma os 7 atributos, incluindo a DEF (que não é exibida na carta).</p>');
 }
 
-/* ---------------- Mini jogo: Digimon Card Battle ---------------- */
-let MG = null; // estado da partida (só em memória; recarregar a página encerra a partida sem custo)
+/* ---------------- Mini jogo: interface ---------------- */
+let MG = null; // estado da partida (só em memória; recarregar encerra sem custo)
 
-function makeCard(id, isCharacter, charAttrs) {
-  const d = DIGI_BY_ID[id];
-  const attrs = isCharacter ? charAttrs : baseStats(id);
-  return {
-    id: id, name: d.name, stageIdx: d.stage, attr: d.attr,
-    img: gifFor(id), total: totalOf(attrs), isCharacter: !!isCharacter, stats: attrs,
-  };
-}
 function startMatchUI(mode) {
   closeModal();
   applyTimePassage(S, Date.now());
-  const pet = S.pet;
-  if (pet.sleeping) { showMsg('O Digimon está dormindo.'); return; }
-  if (pet.recovery) { showMsg('Recupere o Carinho primeiro.'); return; }
-  if (pet.energy <= 5 || pet.hunger <= 5 || pet.affection <= 5) {
-    showMsg('Treinar está bloqueado: Energia, Fome ou Carinho em 5 ou menos.');
-    return;
-  }
+  const check = canTrain(S);
+  if (!check.ok) { save(); renderMain(); showMsg(check.error); return; }
   startMatch(mode);
 }
 function startMatch(mode) {
-  const pool = shuffle(DIGIMON.map(d => d.id));
-  let playerHand, oppHand;
-  if (mode === 'character') {
-    const pet = S.pet;
-    const level = petLevel(S);
-    const fa = finalAttrs(pet.digimonId, level, pet.inherited);
-    const charCard = makeCard(pet.digimonId, true, fa.final);
-    const rest = pool.filter(id => id !== pet.digimonId);
-    playerHand = shuffle([charCard, makeCard(rest[0]), makeCard(rest[1])]);
-    oppHand = [makeCard(rest[2]), makeCard(rest[3]), makeCard(rest[4])];
-  } else {
-    playerHand = [makeCard(pool[0]), makeCard(pool[1]), makeCard(pool[2])];
-    oppHand = [makeCard(pool[3]), makeCard(pool[4]), makeCard(pool[5])];
-  }
-  MG = {
-    mode: mode, playerHand: playerHand, oppHand: oppHand,
-    round: 1, scoreP: 0, scoreO: 0, selected: -1, over: false, result: null,
-    autoReturnTimer: null,
-  };
+  const match = buildMatch(S, mode);
+  if (!match.ok) { showMain(); showMsg(match.error); return false; }
+  MG = match;
   el('mg-subtitle').textContent = mode === 'character' ? 'Treinamento — Carta de Personagem' : 'Treinamento — Modo Clássico';
   el('mg-result').classList.add('hidden');
   el('mg-result').innerHTML = '';
@@ -914,6 +1268,7 @@ function startMatch(mode) {
   el('mg-back-btn').classList.remove('hidden');
   renderMinigame();
   showScreen('screen-minigame');
+  return true;
 }
 function cardHtml(card, opts) {
   opts = opts || {};
@@ -981,74 +1336,72 @@ function nextRound() {
 function endMatch() {
   if (!MG) return;
   MG.over = true;
-  const mode = MG.mode;
-  const win = MG.scoreP > MG.scoreO;
-  const loss = MG.scoreP < MG.scoreO;
-  const pet = S.pet;
-  // Custos ao final da partida (vitória, derrota ou empate)
-  pet.energy = Math.max(0, pet.energy - 5);
-  pet.hunger = Math.max(0, pet.hunger - 5);
-  if (loss) pet.affection = Math.max(0, pet.affection - 5);
-  if (pet.affection <= 0) { pet.affection = 0; pet.recovery = true; }
+  const outcome = MG.scoreP > MG.scoreO ? 'win' : (MG.scoreP < MG.scoreO ? 'lose' : 'draw');
+  const summary = applyMatchEnd(S, MG, outcome);
+  save();
+  MG.result = outcome;
+
+  if (summary.autoReturn) {
+    // Qualquer membro baixo: volta imediatamente, sem tela de resultado,
+    // para não permitir outra partida que colocaria a equipe em risco.
+    const names = summary.lowNames.join(', ');
+    const diedNote = summary.diedNames.length ? ' ' + summary.diedNames.join(', ') + ' morreu...' : '';
+    exitMinigame();
+    showMsg('Partida encerrada. Cuide da equipe: ' + names + ' está com Energia/Fome em 10 ou menos, ou Carinho em 5 ou menos.' + diedNote);
+    return;
+  }
 
   let rewardHtml = '';
-  let expGain = 0;
-  if (win) {
-    expGain = mode === 'character' ? 70 : 20;
-    addExp(S, expGain);
-    const foods = randomFoods();
-    const toys = randomToys();
-    const foodLines = Object.keys(foods).map(f =>
-      '<div class="reward-line"><img src="' + FOODS[f].img + '" alt="' + FOODS[f].name + '"> +' + foods[f] + ' ' + FOODS[f].name + '</div>').join('');
-    const toyLines = Object.keys(toys).map(t =>
-      '<div class="reward-line"><img src="' + TOYS[t].img + '" alt="' + TOYS[t].name + '"> +' + toys[t] + ' ' + TOYS[t].name + '</div>').join('');
-    Object.keys(foods).forEach(f => { S.inventory[f] = (S.inventory[f] || 0) + foods[f]; });
-    Object.keys(toys).forEach(t => { S.toys[t] = (S.toys[t] || 0) + toys[t]; });
-    rewardHtml = '<div class="reward-list">' +
-      '<div class="reward-line"><span class="exp-line">+' + (mode === 'character' ? 20 : expGain) + ' EXP</span></div>' +
-      (mode === 'character' ? '<div class="reward-line"><span class="exp-line">+50 EXP — bônus Carta de Personagem</span></div>' : '') +
-      foodLines + toyLines + '</div>';
+  if (summary.win) {
+    const expLines = summary.expLines.map(l =>
+      '<div class="reward-line"><span class="exp-line">+' + l.amount + ' EXP — ' + esc(l.name) + (l.principal ? ' (principal)' : '') + '</span></div>').join('');
+    const foodLines = Object.keys(summary.foods).map(f =>
+      '<div class="reward-line"><img src="' + FOODS[f].img + '" alt="' + FOODS[f].name + '"> +' + summary.foods[f] + ' ' + FOODS[f].name + '</div>').join('');
+    const toyLines = Object.keys(summary.toys).map(t =>
+      '<div class="reward-line"><img src="' + TOYS[t].img + '" alt="' + TOYS[t].name + '"> +' + summary.toys[t] + ' ' + TOYS[t].name + '</div>').join('');
+    rewardHtml = '<div class="reward-list">' + expLines + foodLines + toyLines + '</div>';
   }
-  const died = checkDeath(S);
-  save();
-  MG.result = win ? 'win' : (loss ? 'lose' : 'draw');
-
   el('mg-area').classList.add('hidden');
-  const boxClass = win ? 'win' : (loss ? 'lose' : 'draw');
-  const title = win ? 'Vitória' : (loss ? 'Derrota' : 'EMPATE');
-  const lowNote = (pet.energy <= 5 || pet.hunger <= 5 || pet.affection <= 5)
-    ? '<p style="margin-top:10px;font-size:13px">Status baixos — voltando para a tela principal em instantes...</p>' : '';
-  const deathNote = died ? '<p style="margin-top:10px;font-size:13px;color:#c00"><b>Seu Digimon morreu...</b></p>' : '';
+  const boxClass = summary.win ? 'win' : (summary.loss ? 'lose' : 'draw');
+  const title = summary.win ? 'Vitória' : (summary.loss ? 'Derrota' : 'EMPATE');
+  const deathNote = summary.diedNames.length
+    ? '<p style="margin-top:10px;font-size:13px;color:#c00"><b>' + esc(summary.diedNames.join(', ')) + ' morreu...</b> Toque no slot na tela principal para escolher um substituto.</p>' : '';
   el('mg-result').innerHTML =
     '<div class="result-box ' + boxClass + '"><h3>' + title + '</h3>' +
     '<p>Placar final: Você ' + MG.scoreP + ' x ' + MG.scoreO + ' Adversário</p>' +
-    (win ? rewardHtml : '') +
-    (loss ? '<div class="reward-list"><div class="reward-line">−5 de Carinho</div></div>' : '') +
-    (!win && !loss ? '<p>Foi um empate — sem recompensa desta vez.</p>' : '') +
-    lowNote + deathNote + '</div>';
+    (summary.win ? rewardHtml : '') +
+    (summary.loss ? '<div class="reward-list"><div class="reward-line">Participantes: −5 de Carinho</div></div>' : '') +
+    (!summary.win && !summary.loss ? '<p>Foi um empate — sem recompensa desta vez.</p>' : '') +
+    deathNote + '</div>';
   el('mg-result').classList.remove('hidden');
-  el('mg-again-btn').classList.toggle('hidden', died);
+  el('mg-again-btn').classList.remove('hidden');
   el('mg-back-btn').classList.remove('hidden');
   el('mg-play-btn').disabled = true;
-  if (win) say(SPEECH.win);
-  else if (loss) say(SPEECH.lose);
+  if (summary.win) say(SPEECH.win);
+  else if (summary.loss) say(SPEECH.lose);
   else say(SPEECH.draw);
-
-  if (pet.energy <= 5 || pet.hunger <= 5 || pet.affection <= 5) {
-    MG.autoReturnTimer = setTimeout(() => {
-      if (currentScreen === 'screen-minigame') exitMinigame();
-    }, 6000);
-  }
 }
 function rematch() {
   if (!MG) return;
-  if (MG.autoReturnTimer) { clearTimeout(MG.autoReturnTimer); MG.autoReturnTimer = null; }
   const mode = MG.mode;
-  if (S.pet.dead) { showMain(); return; }
-  startMatch(mode);
+  applyTimePassage(S, Date.now());
+  save();
+  const low = lowSlots(S);
+  if (low.length) {
+    const names = low.map(i => DIGI_BY_ID[S.team[i].digimonId].name).join(', ');
+    exitMinigame();
+    showMsg('Cuide da equipe primeiro: ' + names + ' está com Energia/Fome em 10 ou menos, ou Carinho em 5 ou menos.');
+    return;
+  }
+  const check = canTrain(S);
+  if (!check.ok) {
+    exitMinigame();
+    showMsg(check.error);
+    return;
+  }
+  startMatch(mode); // principal = selecionado no início da revanche
 }
 function exitMinigame() {
-  if (MG && MG.autoReturnTimer) { clearTimeout(MG.autoReturnTimer); MG.autoReturnTimer = null; }
   MG = null;
   closeModal();
   showMain();
@@ -1058,27 +1411,29 @@ function exitMinigame() {
 let saveCounter = 0;
 function updateCooldownLabels() {
   const now = Date.now();
+  const m = S ? selMember(S) : null;
+  if (!m) return;
   const w = el('water-cd');
-  if (w && S) w.textContent = now >= S.pet.waterReadyAt ? 'Pronta!' : ('Pronta em ' + fmtTime(S.pet.waterReadyAt - now));
+  if (w) w.textContent = now >= m.waterReadyAt ? 'Pronta!' : ('Pronta em ' + fmtTime(m.waterReadyAt - now));
   const c = el('caress-cd');
-  if (c && S) {
-    c.textContent = !S.pet.recovery ? 'Só na recuperação'
-      : (now >= S.pet.caressReadyAt ? 'Pronto!' : ('Pronto em ' + fmtTime(S.pet.caressReadyAt - now)));
+  if (c) {
+    c.textContent = !m.recovery ? 'Só na recuperação'
+      : (now >= m.caressReadyAt ? 'Pronto!' : ('Pronto em ' + fmtTime(m.caressReadyAt - now)));
   }
 }
 function tick() {
   if (!S) return;
   const res = applyTimePassage(S, Date.now());
-  if (res.died) {
+  if (res.died.length) {
     save();
-    if (currentScreen !== 'screen-minigame' && currentScreen !== 'screen-death') {
+    if (currentScreen === 'screen-main') {
       closeModal();
-      renderDeath();
-      showScreen('screen-death');
+      renderMain();
+      showMsg(res.diedNames.join(', ') + ' morreu... Toque no slot para escolher um substituto.');
     }
-    return;
+  } else if (res.woke && currentScreen === 'screen-main') {
+    say(SPEECH.wake);
   }
-  if (res.woke && currentScreen === 'screen-main') say(SPEECH.wake);
   if (currentScreen === 'screen-main') renderMain();
   updateCooldownLabels();
   saveCounter++;
@@ -1090,15 +1445,15 @@ function init() {
   S = loadSave();
   if (S) {
     const res = applyTimePassage(S, Date.now());
-    save();
-    if (S.pet.dead) {
-      renderDeath();
-      showScreen('screen-death');
-    } else {
-      showMain();
-      if (res.woke) say(SPEECH.wake);
+    save(); // grava já no formato v2 (migração aplicada)
+    showMain();
+    if (res.died.length) {
+      showMsg(res.diedNames.join(', ') + ' morreu enquanto você estava fora... Toque no slot para escolher um substituto.');
+    } else if (res.woke) {
+      say(SPEECH.wake);
     }
   } else {
+    pendingSlot = 0;
     renderStarter();
     showScreen('screen-starter');
   }
@@ -1112,11 +1467,15 @@ if (typeof document !== 'undefined') {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     DIGIMON, DIGI_BY_ID, EVOLVE, PREV, STAGES, STAGE_MAX, LEVEL_TABLE, ATTRS,
-    FOODS, TOYS, levelFor, nextLevelExp, levelFloorExp, evolveReqExp,
-    growthPct, transferPct, baseStats, ownGrowth, finalAttrs, computeTransfer,
-    totalOf, advantageOf, upsetChance, resolveRound, randomFoods, randomToys,
-    shuffle, foodPreference, newGameState, applyTimePassage, transferPreview,
-    doDigivolve, doDedigivolve, doFeed, doWater, doToy, doCaress, checkDeath,
-    addExp, petLevel, petStageIdx, statMax,
+    FOODS, TOYS, STARTERS, SAVE_KEY, levelFor, nextLevelExp, levelFloorExp,
+    evolveReqExp, growthPct, transferPct, baseStats, ownGrowth, finalAttrs,
+    computeTransfer, totalOf, advantageOf, upsetChance, resolveRound,
+    randomFoods, randomToys, shuffle, foodPreference, newMember, newGameState,
+    migrateSave, memberStageIdx, memberLevel, memberMax, selMember, aliveSlots,
+    slotUnlocked, updateUnlocks, ensureSelected, addExpMember, chooseStarterInto,
+    isLowMember, lowSlots, isEligible, eligibleSlots, canTrain,
+    applyTimePassage, transferPreview, doDigivolve, doDedigivolve, doFeed,
+    doWater, doToy, doCaress, checkDeath, makeCard, buildMatch, applyMatchEnd,
+    statusTotal,
   };
 }
