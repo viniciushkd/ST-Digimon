@@ -15,6 +15,12 @@ O visual dos menus segue o estilo de **Digimon World 3**: fundo azul-marinho
 com padrão de circuito, painéis de borda dupla em neon ciano, números em
 laranja e o Digimon sobre um pedestal em losango magenta.
 
+As fontes são as mesmas da versão do Muse: **Press Start 2P** (títulos e
+rótulos) e **VT323** (textos e números), servidas de arquivos woff2 locais
+em `assets/fonts/` (subconjuntos latin e latin-ext). Enquanto esses arquivos
+não estiverem no repositório, a página carrega as mesmas fontes do Google
+Fonts como rede de segurança — o visual é o mesmo nos dois casos.
+
 ## Como jogar
 
 **Opção 1 — GitHub Pages:** ative o Pages nas configurações do repositório

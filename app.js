@@ -1513,7 +1513,7 @@ function tapBankSlot(i) {
   }
   const b = S.bank[i];
   if (!b) return;
-  openModal(statusHtmlFor(b, DIGI_BY_ID[b.digimonId]) + '<p style="text-align:center;font-size:12px">Guardado no Banco (congelado).</p>');
+  openModal(statusHtmlFor(b, DIGI_BY_ID[b.digimonId]) + '<p style="text-align:center;font-size:15px">Guardado no Banco (congelado).</p>');
 }
 
 /* ---------------- Coleção e histórico ---------------- */
@@ -1606,7 +1606,7 @@ function openStatusModal() {
   const m = selMember(S);
   if (!m) return;
   openModal(statusHtmlFor(m, DIGI_BY_ID[m.digimonId]) +
-    '<p style="margin-top:8px;font-size:12px">O TOTAL é a soma dos 7 atributos finais (incluindo DEF) — o mesmo TOTAL da carta de personagem no mini jogo. O crescimento vem do nível atual; o bônus herdado vem das digievoluções anteriores.</p>');
+    '<p style="margin-top:8px;font-size:15px">O TOTAL é a soma dos 7 atributos finais (incluindo DEF) — o mesmo TOTAL da carta de personagem no mini jogo. O crescimento vem do nível atual; o bônus herdado vem das digievoluções anteriores.</p>');
 }
 /* Modal ITENS: lista com rolagem interna (título e X fixos). Comidas, Água,
    itens de EXP (usáveis aqui) e, no fim, os itens de batalha só como
@@ -2106,7 +2106,7 @@ function endMatch() {
   const boxClass = summary.win ? 'win' : (summary.loss ? 'lose' : 'draw');
   const title = summary.win ? 'Vitória' : (summary.loss ? 'Derrota' : 'EMPATE');
   const deathNote = summary.diedNames.length
-    ? '<p style="margin-top:10px;font-size:13px;color:#c00"><b>' + esc(summary.diedNames.join(', ')) + ' morreu...</b> Toque no slot na tela principal para escolher um substituto.</p>' : '';
+    ? '<p style="margin-top:10px;font-size:16px;color:#ff8a80"><b>' + esc(summary.diedNames.join(', ')) + ' morreu...</b> Toque no slot na tela principal para escolher um substituto.</p>' : '';
   el('mg-result').innerHTML =
     '<div class="result-box ' + boxClass + '"><h3>' + title + '</h3>' +
     '<p>Placar final: Você ' + MG.scoreP + ' x ' + MG.scoreO + ' Adversário</p>' +
@@ -2213,7 +2213,7 @@ function renderFighterSelect() {
       (sel ? '<span class="opt-qty">✓</span>' : '') + '</button>';
   }).join('');
   openModal('<h3>Escolha os 3 lutadores</h3><div class="opt-list itens-scroll">' + rows + '</div>' +
-    '<p style="text-align:center;font-size:13px">Selecionados: ' + FS.picks.size + '/3</p>' +
+    '<p style="text-align:center;font-size:16px">Selecionados: ' + FS.picks.size + '/3</p>' +
     '<div class="modal-btns"><button class="btn" onclick="closeModal()">Voltar</button>' +
     '<button class="btn btn-evolve" ' + (FS.picks.size === 3 ? '' : 'disabled') + ' onclick="confirmFighters()">Batalhar</button></div>');
 }
