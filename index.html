@@ -36,9 +36,13 @@
       <!-- Menu lateral (dentro do aparelho, abaixo dos slots) -->
       <div id="menu-catcher" class="hidden" onclick="closeMenu()"></div>
       <nav id="side-menu" class="hidden">
-        <button id="side-menu-close" onclick="closeMenu()" aria-label="Fechar menu">✕</button>
-        <button class="btn side-menu-btn" onclick="void(0)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg>Banco de Digimons</button>
-        <button class="btn side-menu-btn" onclick="openDexFromMenu()"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>Todos Digimons</button>
+        <div id="side-menu-head">
+          <span id="side-menu-title">Menu</span>
+          <button id="side-menu-close" onclick="closeMenu()" aria-label="Fechar menu">✕</button>
+        </div>
+        <button class="btn side-menu-btn" onclick="openBankFromMenu()"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg><span>Banco de Digimons</span></button>
+        <button class="btn side-menu-btn" onclick="openDexFromMenu()"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg><span>Todos Digimons</span></button>
+        <button class="btn side-menu-btn btn-batalha" onclick="openBossFromMenu()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l11 11"/><path d="M15 4l-2.5 2.5L15 9l2.5-2.5z"/><path d="M4 15l2 2"/><path d="M20 4L9 15"/><path d="M9 4l2.5 2.5L9 9L6.5 6.5z"/><path d="M20 15l-2 2"/></svg><span>Batalha</span></button>
       </nav>
 
       <div id="lcd">
@@ -53,7 +57,10 @@
         <div id="lcd-msg" class="lcd-msg hidden"></div>
 
         <div id="pet-area">
-          <img id="pet-img" src="" alt="Digimon" draggable="false">
+          <div class="pedestal-wrap pet-pedestal">
+            <div class="pedestal"></div>
+            <img id="pet-img" src="" alt="Digimon" draggable="false">
+          </div>
         </div>
 
         <div id="exp-area">
@@ -70,24 +77,24 @@
         <div class="status-row">
           <span class="status-label">Energia</span>
           <div class="status-bar"><div id="bar-energy-fill" class="fill energy"></div></div>
-          <span id="val-energy" class="status-val">50</span>
+          <span id="val-energy" class="status-val num-orange">50</span>
         </div>
         <div class="status-row">
           <span class="status-label">Fome</span>
           <div class="status-bar"><div id="bar-hunger-fill" class="fill hunger"></div></div>
-          <span id="val-hunger" class="status-val">50</span>
+          <span id="val-hunger" class="status-val num-orange">50</span>
         </div>
         <div class="status-row">
           <span class="status-label">Carinho</span>
           <div class="status-bar"><div id="bar-affection-fill" class="fill affection"></div></div>
-          <span id="val-affection" class="status-val">50</span>
+          <span id="val-affection" class="status-val num-orange">50</span>
         </div>
         <div id="sleep-timer" class="hidden"></div>
       </div>
 
       <div id="action-buttons">
         <button id="btn-train" class="btn btn-action" onclick="openModeModal()">Treinar</button>
-        <button id="btn-feed" class="btn btn-action" onclick="openFeedModal()">Alimentar</button>
+        <button id="btn-feed" class="btn btn-action" onclick="openItemsModal()">Itens</button>
         <button id="btn-sleep" class="btn btn-action" onclick="toggleSleep()">Dormir</button>
         <button id="btn-play" class="btn btn-action" onclick="openPlayModal()">Brincar</button>
         <button id="btn-history" class="btn btn-action" onclick="showHistory()">Histórico</button>
@@ -104,10 +111,18 @@
     <button class="btn btn-action" onclick="showMain()">Voltar</button>
   </section>
 
+  <!-- ============ TELA BANCO DE DIGIMONS ============ -->
+  <section id="screen-bank" class="screen">
+    <h2><span id="bank-title">Banco de Digimons</span> <span id="bank-count"></span></h2>
+    <p class="hint" id="bank-hint">Digimon guardados ficam congelados.</p>
+    <div id="bank-grid"></div>
+    <button class="btn btn-action" onclick="showMain()">Voltar</button>
+  </section>
+
   <!-- ============ TELA HISTÓRICO ============ -->
   <section id="screen-history" class="screen">
     <h2>Histórico de Digievolução</h2>
-    <p class="hint" id="history-hint">Do Bebê I até a forma atual.</p>
+    <p class="hint" id="history-hint">Da forma atual até o Bebê I.</p>
     <div id="history-list"></div>
     <button class="btn btn-action" onclick="showMain()">Voltar</button>
   </section>
@@ -117,7 +132,7 @@
     <div id="mg-header">
       <h2>DIGIMON CARD BATTLE</h2>
       <p id="mg-subtitle" class="subtitle">Treinamento</p>
-      <button id="mg-info-btn" class="btn btn-small" onclick="openMinigameInfo()">i</button>
+      <button id="mg-info-btn" class="btn btn-small" onclick="openMinigameInfo()" aria-label="Regras do Card Battle">i</button>
     </div>
 
     <div id="mg-score">Você 0 x 0 Adversário</div>
@@ -130,6 +145,8 @@
 
       <div class="mg-label">Sua mão</div>
       <div id="mg-player-hand" class="mg-hand"></div>
+
+      <div id="mg-evolve-area"></div>
 
       <button id="mg-play-btn" class="btn btn-action" onclick="playSelectedCard()" disabled>Jogar</button>
     </div>
@@ -149,6 +166,39 @@
     </div>
   </section>
 
+  <!-- ============ TELA BATALHA (CHEFÕES) ============ -->
+  <section id="screen-boss" class="screen">
+    <div id="boss-header">
+      <h2>Batalha</h2>
+      <button id="boss-info-btn" class="btn btn-small" onclick="openBossRules()" aria-label="Regras da Batalha">i</button>
+    </div>
+    <div id="boss-locked" class="hidden">
+      <p class="hint">A Batalha abre quando os 3 espaços da equipe estiverem liberados: o slot 2 abre com um Digimon Criança na equipe e o slot 3 com um Adulto.</p>
+    </div>
+    <div id="boss-msg" class="boss-msg"></div>
+    <div id="boss-list"></div>
+    <button class="btn btn-action" onclick="showMain()">Voltar</button>
+  </section>
+
+  <!-- ============ TELA DA BATALHA EM ANDAMENTO ============ -->
+  <section id="screen-battle" class="screen">
+    <h2>Batalha</h2>
+    <div id="battle-boss-panel" class="dw3-panel"></div>
+    <div id="battle-fighters"></div>
+    <div id="battle-msg" class="boss-msg"></div>
+    <div id="battle-actions"></div>
+    <div id="battle-result" class="hidden"></div>
+    <div id="battle-footer">
+      <button class="btn btn-action" onclick="openBattleLog()">📜 Registro</button>
+      <button class="btn btn-action" id="battle-quit-btn" onclick="openQuitBattle()">Desistir</button>
+      <button class="btn btn-action hidden" id="battle-exit-btn" onclick="exitBattleToMain()">Voltar</button>
+    </div>
+  </section>
+
+  <!-- ============ ARENA (ANIMAÇÃO DE BATALHA) ============ -->
+  <div id="arena-overlay" class="hidden" onclick="finishArena()">
+    <div id="arena-content"></div>
+  </div>
 
   <!-- ============ MODAL GENÉRICO ============ -->
   <div id="modal-overlay" class="hidden" onclick="if(event.target===this) closeModal()">
